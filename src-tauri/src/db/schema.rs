@@ -1,29 +1,30 @@
-use rusqlite::Connection;
+use crate::rules::rules;
+use rusqlite::{params, Connection};
 
-/// Current schema version. Bump this and add a branch in `migrate` when the
-/// schema changes so existing installs upgrade in place instead of losing data.
-const SCHEMA_VERSION: i64 = 4;
+/// Bump this and add an entry to `MIGRATIONS` when the schema changes.
+pub const SCHEMA_VERSION: i64 = 5;
 
+type Migration = fn(&Connection) -> rusqlite::Result<()>;
+
+const MIGRATIONS: [Migration; SCHEMA_VERSION as usize] =
+    [create_v1, create_v2, create_v3, create_v4, create_v5];
+
+/// Each step runs in its own transaction together with its version bump, so a
+/// crash halfway leaves the database exactly at the previous version.
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    let current: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
 
-    let current_version: i64 =
-        conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-
-    if current_version < 1 {
-        create_v1(conn)?;
+    for (index, migration) in MIGRATIONS.iter().enumerate() {
+        let version = index as i64 + 1;
+        if current >= version {
+            continue;
+        }
+        let tx = conn.unchecked_transaction()?;
+        migration(&tx)?;
+        tx.execute_batch(&format!("PRAGMA user_version = {version};"))?;
+        tx.commit()?;
     }
-    if current_version < 2 {
-        create_v2(conn)?;
-    }
-    if current_version < 3 {
-        create_v3(conn)?;
-    }
-    if current_version < 4 {
-        create_v4(conn)?;
-    }
-
-    conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     Ok(())
 }
 
@@ -39,17 +40,12 @@ fn create_v1(conn: &Connection) -> rusqlite::Result<()> {
             size                        TEXT NOT NULL CHECK (size IN ('small','medium','large','xo')),
             difficulty                  TEXT NOT NULL,
             status                      TEXT NOT NULL CHECK (status IN (
-                                            'waiting_payment',
-                                            'in_progress',
-                                            'in_revision',
-                                            'delivered',
-                                            'post_delivery_support',
-                                            'completed'
-                                         )),
+                                            'waiting_payment','in_progress','in_revision',
+                                            'delivered','post_delivery_support','completed')),
             priority                    TEXT NOT NULL CHECK (priority IN ('low','medium','high')),
             client_update_interval_days INTEGER NOT NULL CHECK (client_update_interval_days IN (2,3,4,5)),
             total_price                 REAL NOT NULL DEFAULT 0,
-            upfront_price                REAL NOT NULL DEFAULT 0,
+            upfront_price               REAL NOT NULL DEFAULT 0,
             estimated_delivery_date     TEXT,
             short_description           TEXT,
             client_contact              TEXT,
@@ -59,7 +55,6 @@ fn create_v1(conn: &Connection) -> rusqlite::Result<()> {
             last_client_update_at       TEXT,
             next_client_update_due_at   TEXT
         );
-
         CREATE TABLE IF NOT EXISTS project_references (
             id          TEXT PRIMARY KEY,
             project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -68,40 +63,26 @@ fn create_v1(conn: &Connection) -> rusqlite::Result<()> {
             added_at    TEXT NOT NULL,
             source      TEXT NOT NULL CHECK (source IN ('clipboard','upload'))
         );
-
         CREATE TABLE IF NOT EXISTS project_status_history (
             id          TEXT PRIMARY KEY,
             project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
             status      TEXT NOT NULL,
             changed_at  TEXT NOT NULL
         );
-
         CREATE TABLE IF NOT EXISTS reminders_log (
             id              TEXT PRIMARY KEY,
             project_id      TEXT REFERENCES projects(id) ON DELETE CASCADE,
             type            TEXT NOT NULL CHECK (type IN (
-                                'hourly_focus',
-                                'client_update_due',
-                                'client_update_overdue',
-                                'client_update_sent'
-                             )),
+                                'hourly_focus','client_update_due',
+                                'client_update_overdue','client_update_sent')),
             triggered_at    TEXT NOT NULL,
             acknowledged_at TEXT
         );
-
-        CREATE TABLE IF NOT EXISTS settings (
-            key   TEXT PRIMARY KEY,
-            value TEXT NOT NULL
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_project_references_project_id
-            ON project_references(project_id);
-        CREATE INDEX IF NOT EXISTS idx_project_status_history_project_id
-            ON project_status_history(project_id);
-        CREATE INDEX IF NOT EXISTS idx_reminders_log_project_id
-            ON reminders_log(project_id);
-        CREATE INDEX IF NOT EXISTS idx_projects_status
-            ON projects(status);
+        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_project_references_project_id ON project_references(project_id);
+        CREATE INDEX IF NOT EXISTS idx_project_status_history_project_id ON project_status_history(project_id);
+        CREATE INDEX IF NOT EXISTS idx_reminders_log_project_id ON reminders_log(project_id);
+        CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
         ",
     )
 }
@@ -118,7 +99,6 @@ fn create_v2(conn: &Connection) -> rusqlite::Result<()> {
             created_at   TEXT NOT NULL,
             completed_at TEXT
         );
-
         CREATE INDEX IF NOT EXISTS idx_project_checklist_items_project_id
             ON project_checklist_items(project_id);
         ",
@@ -135,66 +115,243 @@ fn create_v3(conn: &Connection) -> rusqlite::Result<()> {
             project_id   TEXT REFERENCES projects(id) ON DELETE SET NULL,
             resolved_at  TEXT
         );
+        CREATE INDEX IF NOT EXISTS idx_quick_captures_resolved_at ON quick_captures(resolved_at);
 
-        CREATE INDEX IF NOT EXISTS idx_quick_captures_resolved_at
-            ON quick_captures(resolved_at);
-
-        -- SQLite CHECK constraints can't be altered in place, so widening
-        -- reminders_log.type (to add 'focus_session_complete', for the
-        -- Pomodoro/Modo Enfoque reminder) means recreating the table.
+        -- CHECK constraints can't be altered, so recreate the table to widen it.
         CREATE TABLE reminders_log_v3 (
             id              TEXT PRIMARY KEY,
             project_id      TEXT REFERENCES projects(id) ON DELETE CASCADE,
             type            TEXT NOT NULL CHECK (type IN (
-                                'hourly_focus',
-                                'client_update_due',
-                                'client_update_overdue',
-                                'client_update_sent',
-                                'focus_session_complete'
-                             )),
+                                'hourly_focus','client_update_due','client_update_overdue',
+                                'client_update_sent','focus_session_complete')),
             triggered_at    TEXT NOT NULL,
             acknowledged_at TEXT
         );
         INSERT INTO reminders_log_v3 SELECT * FROM reminders_log;
         DROP TABLE reminders_log;
         ALTER TABLE reminders_log_v3 RENAME TO reminders_log;
-        CREATE INDEX IF NOT EXISTS idx_reminders_log_project_id
-            ON reminders_log(project_id);
+        CREATE INDEX IF NOT EXISTS idx_reminders_log_project_id ON reminders_log(project_id);
         ",
     )
 }
 
-/// Tasks get a description, a due date and an hour estimate so an external
-/// planner (the Commission Suite MCP server) can create fully-specified steps.
-/// Idempotent: the MCP server applies the same migration, and an older app
-/// build resets `user_version` to 3 on launch, so the columns may already exist.
-fn create_v4(conn: &Connection) -> rusqlite::Result<()> {
+fn add_columns(conn: &Connection, table: &str, columns: &[(&str, &str)]) -> rusqlite::Result<()> {
     let existing: Vec<String> = conn
-        .prepare("PRAGMA table_info(project_checklist_items)")?
+        .prepare(&format!("PRAGMA table_info({table})"))?
         .query_map([], |row| row.get::<_, String>(1))?
         .collect::<rusqlite::Result<_>>()?;
-    for (col, ty) in [
-        ("description", "TEXT"),
-        ("due_date", "TEXT"),
-        ("estimate_hours", "REAL"),
-    ] {
-        if !existing.iter().any(|c| c == col) {
+    for (column, definition) in columns {
+        if !existing.iter().any(|c| c == column) {
             conn.execute_batch(&format!(
-                "ALTER TABLE project_checklist_items ADD COLUMN {col} {ty};"
+                "ALTER TABLE {table} ADD COLUMN {column} {definition};"
             ))?;
         }
     }
     Ok(())
 }
 
-/// Seeded on every new project so the big task doesn't sit there as one
-/// intimidating blob — breaking it into small steps is the whole point.
-pub const DEFAULT_CHECKLIST_TEMPLATE: [&str; 7] = [
-    "Blockout",
-    "Assets",
-    "Texturizado",
-    "Iluminación",
-    "Optimización",
-    "Exportar",
-    "Entrega",
-];
+/// Idempotent: the MCP server applies the same step, and builds older than
+/// v0.3 reset `user_version` to 3 or 4 on launch.
+fn create_v4(conn: &Connection) -> rusqlite::Result<()> {
+    add_columns(
+        conn,
+        "project_checklist_items",
+        &[
+            ("description", "TEXT"),
+            ("due_date", "TEXT"),
+            ("estimate_hours", "REAL"),
+        ],
+    )
+}
+
+fn create_v5(conn: &Connection) -> rusqlite::Result<()> {
+    add_columns(
+        conn,
+        "projects",
+        &[
+            ("currency", "TEXT NOT NULL DEFAULT 'USD'"),
+            ("exchange_rate", "REAL NOT NULL DEFAULT 1"),
+            ("upfront_percent", "REAL NOT NULL DEFAULT 50"),
+            ("deleted_at", "TEXT"),
+            ("client_id", "TEXT"),
+        ],
+    )?;
+    add_columns(conn, "project_checklist_items", &[("parent_id", "TEXT")])?;
+
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS payments (
+            id          TEXT PRIMARY KEY,
+            project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            amount      REAL NOT NULL,
+            currency    TEXT NOT NULL,
+            paid_at     TEXT NOT NULL,
+            method      TEXT NOT NULL DEFAULT '',
+            note        TEXT NOT NULL DEFAULT '',
+            created_at  TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS checklist_templates (
+            id    TEXT PRIMARY KEY,
+            name  TEXT NOT NULL,
+            items TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS time_entries (
+            id          TEXT PRIMARY KEY,
+            project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            step_id     TEXT,
+            seconds     INTEGER NOT NULL,
+            started_at  TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS clients (
+            id      TEXT PRIMARY KEY,
+            name    TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            contact TEXT NOT NULL DEFAULT '',
+            notes   TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS tags (
+            id   TEXT PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE
+        );
+        CREATE TABLE IF NOT EXISTS project_tags (
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            tag_id     TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+            PRIMARY KEY (project_id, tag_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_payments_project_id ON payments(project_id);
+        CREATE INDEX IF NOT EXISTS idx_time_entries_project_id ON time_entries(project_id);
+        CREATE INDEX IF NOT EXISTS idx_projects_due_date ON projects(estimated_delivery_date);
+        CREATE INDEX IF NOT EXISTS idx_reminders_log_project_time
+            ON reminders_log(project_id, triggered_at);
+        ",
+    )?;
+
+    normalize_legacy_data(conn)?;
+
+    let templates: [(&str, Vec<String>); 3] = [
+        ("Modelado 3D", rules().default_checklist.clone()),
+        (
+            "Ilustración",
+            ["Boceto", "Línea", "Color base", "Sombras y luces", "Detalles", "Entrega"]
+                .map(String::from)
+                .to_vec(),
+        ),
+        (
+            "Animación",
+            ["Storyboard", "Blocking", "Spline", "Pulido", "Render", "Entrega"]
+                .map(String::from)
+                .to_vec(),
+        ),
+    ];
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM checklist_templates", [], |r| r.get(0))?;
+    if count == 0 {
+        for (name, items) in templates {
+            let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+            conn.execute(
+                "INSERT INTO checklist_templates (id, name, items) VALUES (?1, ?2, ?3)",
+                params![crate::db::new_id(), name, json],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Data fixes for rows written by older builds. Also run after restoring an
+/// old backup; safe to run repeatedly.
+pub fn normalize_legacy_data(conn: &Connection) -> rusqlite::Result<()> {
+    // Dates were stored as UTC midnight, which showed up one day early west of
+    // Greenwich. Calendar dates are now plain YYYY-MM-DD.
+    conn.execute_batch(
+        "
+        UPDATE projects SET estimated_delivery_date = substr(estimated_delivery_date, 1, 10)
+            WHERE length(estimated_delivery_date) > 10;
+        UPDATE project_checklist_items SET due_date = substr(due_date, 1, 10)
+            WHERE length(due_date) > 10;
+
+        UPDATE projects SET difficulty = CASE
+            WHEN lower(trim(difficulty)) IN ('easy','facil','fácil','baja','low') THEN 'easy'
+            WHEN lower(trim(difficulty)) IN ('hard','dificil','difícil','alta','high') THEN 'hard'
+            ELSE 'medium' END
+        WHERE difficulty NOT IN ('easy','medium','hard');
+        ",
+    )?;
+
+    let references: Vec<(String, String)> = conn
+        .prepare("SELECT id, file_path FROM project_references")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, path) in references {
+        conn.execute(
+            "UPDATE project_references SET file_path = ?1 WHERE id = ?2",
+            params![crate::db::to_relative(&path), id],
+        )?;
+    }
+
+    link_clients(conn)
+}
+
+/// Gives every project a `clients` row matching its client name.
+pub fn link_clients(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "
+        INSERT OR IGNORE INTO clients (id, name)
+            SELECT lower(hex(randomblob(16))), trim(client) FROM projects
+            WHERE trim(client) != '' GROUP BY lower(trim(client));
+        UPDATE projects SET client_id =
+            (SELECT c.id FROM clients c WHERE c.name = trim(projects.client) COLLATE NOCASE);
+        ",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A database as written by the first release, migrated to the latest.
+    #[test]
+    fn migrates_a_v1_database_keeping_and_fixing_its_data() {
+        let conn = Connection::open_in_memory().unwrap();
+        create_v1(&conn).unwrap();
+        conn.execute_batch(
+            r"
+            PRAGMA user_version = 1;
+            INSERT INTO projects (id,name,client,size,difficulty,status,priority,
+                client_update_interval_days,total_price,upfront_price,estimated_delivery_date,
+                created_at,updated_at)
+            VALUES ('p1','Isla','Laura','medium','Difícil','in_progress','high',3,300,150,
+                '2026-12-20T00:00:00.000Z','2026-12-01T00:00:00+00:00','2026-12-01T00:00:00+00:00');
+            INSERT INTO project_references VALUES
+                ('r1','p1','C:\data\projects\p1\references\a.png','png','2026-12-01','upload');
+            ",
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        let (date, difficulty, client_id, currency): (String, String, String, String) = conn
+            .query_row(
+                "SELECT estimated_delivery_date, difficulty, client_id, currency FROM projects",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(date, "2026-12-20");
+        assert_eq!(difficulty, "hard");
+        assert_eq!(currency, "USD");
+        assert!(!client_id.is_empty());
+        let path: String = conn
+            .query_row("SELECT file_path FROM project_references", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(path, "projects/p1/references/a.png");
+    }
+
+    #[test]
+    fn migrating_twice_is_a_no_op() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        migrate(&conn).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+}

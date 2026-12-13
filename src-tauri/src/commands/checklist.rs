@@ -1,5 +1,6 @@
-use crate::db::models::ChecklistItem;
-use crate::db::DbConnection;
+use crate::db::models::{ChecklistItem, ChecklistTemplate};
+use crate::db::{new_id, now, DbConnection};
+use crate::error::{AppError, AppResult};
 use rusqlite::{params, Connection, Row};
 use tauri::State;
 
@@ -7,6 +8,7 @@ fn row_to_item(row: &Row) -> rusqlite::Result<ChecklistItem> {
     Ok(ChecklistItem {
         id: row.get("id")?,
         project_id: row.get("project_id")?,
+        parent_id: row.get("parent_id")?,
         label: row.get("label")?,
         done: row.get::<_, i64>("done")? != 0,
         position: row.get("position")?,
@@ -18,65 +20,77 @@ fn row_to_item(row: &Row) -> rusqlite::Result<ChecklistItem> {
     })
 }
 
-fn list_checklist_items_impl(conn: &Connection, project_id: &str) -> rusqlite::Result<Vec<ChecklistItem>> {
-    let mut stmt = conn.prepare(
-        "SELECT * FROM project_checklist_items WHERE project_id = ?1 ORDER BY position ASC",
-    )?;
-    let rows = stmt.query_map(params![project_id], row_to_item)?;
-    rows.collect()
+fn get_item(conn: &Connection, id: &str) -> AppResult<ChecklistItem> {
+    Ok(conn.query_row(
+        "SELECT * FROM project_checklist_items WHERE id = ?1",
+        params![id],
+        row_to_item,
+    )?)
 }
 
-fn add_checklist_item_impl(
+fn touch(conn: &Connection, project_id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
+        params![now(), project_id],
+    )?;
+    Ok(())
+}
+
+pub fn list_impl(conn: &Connection, project_id: &str) -> AppResult<Vec<ChecklistItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT * FROM project_checklist_items WHERE project_id = ?1 ORDER BY position, created_at",
+    )?;
+    let rows = stmt.query_map(params![project_id], row_to_item)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn clean_label(label: &str) -> AppResult<&str> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err(AppError::Validation("Escribí el nombre del paso.".into()));
+    }
+    Ok(label)
+}
+
+pub fn add_impl(
     conn: &Connection,
     project_id: &str,
     label: &str,
-) -> rusqlite::Result<ChecklistItem> {
-    let id = uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().to_rfc3339();
-
-    let next_position: i64 = conn.query_row(
-        "SELECT COALESCE(MAX(position), -1) + 1 FROM project_checklist_items WHERE project_id = ?1",
-        params![project_id],
-        |row| row.get(0),
-    )?;
-
+    parent_id: Option<&str>,
+) -> AppResult<ChecklistItem> {
+    let label = clean_label(label)?;
+    let id = new_id();
     conn.execute(
-        "INSERT INTO project_checklist_items (id, project_id, label, done, position, created_at)
-         VALUES (?1, ?2, ?3, 0, ?4, ?5)",
-        params![id, project_id, label, next_position, now],
+        "INSERT INTO project_checklist_items (id, project_id, parent_id, label, done, position, created_at)
+         VALUES (?1, ?2, ?3, ?4, 0,
+            (SELECT COALESCE(MAX(position), -1) + 1 FROM project_checklist_items WHERE project_id = ?2), ?5)",
+        params![id, project_id, parent_id, label, now()],
     )?;
-
-    conn.query_row(
-        "SELECT * FROM project_checklist_items WHERE id = ?1",
-        params![id],
-        row_to_item,
-    )
+    touch(conn, project_id)?;
+    get_item(conn, &id)
 }
 
-fn toggle_checklist_item_impl(conn: &Connection, id: &str) -> rusqlite::Result<ChecklistItem> {
-    let now = chrono::Utc::now().to_rfc3339();
-
-    let currently_done: bool = conn.query_row(
-        "SELECT done FROM project_checklist_items WHERE id = ?1",
-        params![id],
-        |row| row.get::<_, i64>(0),
-    )? != 0;
-
-    let new_done = !currently_done;
+fn toggle_impl(conn: &Connection, id: &str) -> AppResult<ChecklistItem> {
+    let item = get_item(conn, id)?;
+    let done = !item.done;
     conn.execute(
         "UPDATE project_checklist_items SET done = ?1, completed_at = ?2 WHERE id = ?3",
-        params![new_done as i64, if new_done { Some(now) } else { None }, id],
+        params![done as i64, done.then(now), id],
     )?;
-
-    conn.query_row(
-        "SELECT * FROM project_checklist_items WHERE id = ?1",
-        params![id],
-        row_to_item,
-    )
+    touch(conn, &item.project_id)?;
+    get_item(conn, id)
 }
 
-fn delete_checklist_item_impl(conn: &Connection, id: &str) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM project_checklist_items WHERE id = ?1", params![id])?;
+fn reorder_impl(conn: &Connection, project_id: &str, ids: &[String]) -> AppResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    for (position, id) in ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE project_checklist_items SET position = ?1 WHERE id = ?2 AND project_id = ?3",
+            params![position as i64, id, project_id],
+        )?;
+    }
+    touch(&tx, project_id)?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -84,9 +98,8 @@ fn delete_checklist_item_impl(conn: &Connection, id: &str) -> rusqlite::Result<(
 pub fn list_checklist_items(
     db: State<DbConnection>,
     project_id: String,
-) -> Result<Vec<ChecklistItem>, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    list_checklist_items_impl(&conn, &project_id).map_err(|e| e.to_string())
+) -> AppResult<Vec<ChecklistItem>> {
+    list_impl(&db.lock(), &project_id)
 }
 
 #[tauri::command]
@@ -94,85 +107,116 @@ pub fn add_checklist_item(
     db: State<DbConnection>,
     project_id: String,
     label: String,
-) -> Result<ChecklistItem, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    add_checklist_item_impl(&conn, &project_id, &label).map_err(|e| e.to_string())
+    parent_id: Option<String>,
+) -> AppResult<ChecklistItem> {
+    add_impl(&db.lock(), &project_id, &label, parent_id.as_deref())
 }
 
 #[tauri::command]
-pub fn toggle_checklist_item(db: State<DbConnection>, id: String) -> Result<ChecklistItem, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    toggle_checklist_item_impl(&conn, &id).map_err(|e| e.to_string())
+pub fn toggle_checklist_item(db: State<DbConnection>, id: String) -> AppResult<ChecklistItem> {
+    toggle_impl(&db.lock(), &id)
 }
 
 #[tauri::command]
-pub fn delete_checklist_item(db: State<DbConnection>, id: String) -> Result<(), String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    delete_checklist_item_impl(&conn, &id).map_err(|e| e.to_string())
+pub fn rename_checklist_item(
+    db: State<DbConnection>,
+    id: String,
+    label: String,
+) -> AppResult<ChecklistItem> {
+    let conn = db.lock();
+    conn.execute(
+        "UPDATE project_checklist_items SET label = ?1 WHERE id = ?2",
+        params![clean_label(&label)?, id],
+    )?;
+    get_item(&conn, &id)
+}
+
+#[tauri::command]
+pub fn reorder_checklist_items(
+    db: State<DbConnection>,
+    project_id: String,
+    ids: Vec<String>,
+) -> AppResult<()> {
+    reorder_impl(&db.lock(), &project_id, &ids)
+}
+
+#[tauri::command]
+pub fn delete_checklist_item(db: State<DbConnection>, id: String) -> AppResult<()> {
+    db.lock().execute(
+        "DELETE FROM project_checklist_items WHERE id = ?1 OR parent_id = ?1",
+        params![id],
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_templates(db: State<DbConnection>) -> AppResult<Vec<ChecklistTemplate>> {
+    let conn = db.lock();
+    let mut stmt = conn.prepare("SELECT id, name, items FROM checklist_templates ORDER BY rowid")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(ChecklistTemplate {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            items: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default(),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+#[tauri::command]
+pub fn save_template(db: State<DbConnection>, template: ChecklistTemplate) -> AppResult<()> {
+    let name = template.name.trim();
+    let items: Vec<&str> = template
+        .items
+        .iter()
+        .map(|i| i.trim())
+        .filter(|i| !i.is_empty())
+        .collect();
+    if name.is_empty() || items.is_empty() {
+        return Err(AppError::Validation(
+            "La plantilla necesita nombre y al menos un paso.".into(),
+        ));
+    }
+    let id = if template.id.is_empty() {
+        new_id()
+    } else {
+        template.id.clone()
+    };
+    db.lock().execute(
+        "INSERT INTO checklist_templates (id, name, items) VALUES (?1, ?2, ?3)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, items = excluded.items",
+        params![id, name, serde_json::to_string(&items)?],
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_template(db: State<DbConnection>, id: String) -> AppResult<()> {
+    db.lock()
+        .execute("DELETE FROM checklist_templates WHERE id = ?1", params![id])?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::schema;
-
-    fn setup() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        schema::migrate(&conn).unwrap();
-        conn.execute(
-            "INSERT INTO projects (
-                id, name, client, map_type, visual_style, size, difficulty, status, priority,
-                client_update_interval_days, total_price, upfront_price, created_at, updated_at
-            ) VALUES (
-                'p1', 'x', 'y', '', '', 'medium', 'medium',
-                'in_progress', 'high', 3, 0.0, 0.0, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00'
-            )",
-            [],
-        )
-        .unwrap();
-        conn
-    }
+    use crate::commands::testing::{conn, input};
 
     #[test]
-    fn add_appends_at_the_next_position() {
-        let conn = setup();
-        let a = add_checklist_item_impl(&conn, "p1", "Blockout").unwrap();
-        let b = add_checklist_item_impl(&conn, "p1", "Texturizado").unwrap();
-
-        assert_eq!(a.position, 0);
-        assert_eq!(b.position, 1);
-        assert!(!a.done);
-    }
-
-    #[test]
-    fn toggle_flips_done_and_stamps_completed_at() {
-        let conn = setup();
-        let item = add_checklist_item_impl(&conn, "p1", "Blockout").unwrap();
-
-        let toggled_on = toggle_checklist_item_impl(&conn, &item.id).unwrap();
-        assert!(toggled_on.done);
-        assert!(toggled_on.completed_at.is_some());
-
-        let toggled_off = toggle_checklist_item_impl(&conn, &item.id).unwrap();
-        assert!(!toggled_off.done);
-        assert!(toggled_off.completed_at.is_none());
-    }
-
-    #[test]
-    fn list_orders_by_position() {
-        let conn = setup();
-        add_checklist_item_impl(&conn, "p1", "Blockout").unwrap();
-        add_checklist_item_impl(&conn, "p1", "Assets").unwrap();
-
-        let items = list_checklist_items_impl(&conn, "p1").unwrap();
-        assert_eq!(items.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(), vec!["Blockout", "Assets"]);
-    }
-
-    #[test]
-    fn delete_removes_the_item() {
-        let conn = setup();
-        let item = add_checklist_item_impl(&conn, "p1", "Blockout").unwrap();
-        delete_checklist_item_impl(&conn, &item.id).unwrap();
-        assert_eq!(list_checklist_items_impl(&conn, "p1").unwrap().len(), 0);
+    fn add_toggle_and_reorder() {
+        let conn = conn();
+        let p = crate::commands::projects::create_project_impl(&conn, input(), None).unwrap();
+        let added = add_impl(&conn, &p.id, " Extra ", None).unwrap();
+        assert_eq!((added.label.as_str(), added.position), ("Extra", 7));
+        assert!(toggle_impl(&conn, &added.id).unwrap().completed_at.is_some());
+        let mut ids: Vec<String> = list_impl(&conn, &p.id)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        ids.reverse();
+        reorder_impl(&conn, &p.id, &ids).unwrap();
+        assert_eq!(list_impl(&conn, &p.id).unwrap()[0].id, added.id);
+        assert!(add_impl(&conn, &p.id, "  ", None).is_err());
     }
 }

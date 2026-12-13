@@ -1,7 +1,11 @@
 mod commands;
 mod db;
+mod error;
 mod reminders;
+mod rules;
+mod startup;
 mod updater;
+mod watcher;
 
 use db::DbConnection;
 use reminders::ReminderState;
@@ -9,29 +13,90 @@ use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::ShortcutState;
 
-/// Brings the main window to front and tells the frontend it just did —
-/// the boot splash (animation + audio) listens for "app:shown" and replays
-/// every time, so re-opening the app (from tray, shortcut, or a second
-/// launch attempt) always shows/sounds it again, not just on first boot.
-fn show_and_announce(app: &AppHandle) {
+fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
-    let _ = app.emit("app:shown", ());
+}
+
+/// Reopening from the tray or a second launch.
+fn reopen(app: &AppHandle) {
+    show_window(app);
     updater::check_for_update(app);
+}
+
+fn quit(app: &AppHandle) {
+    let db = app.state::<DbConnection>();
+    if let Err(e) = commands::backup::daily_backup(&db.lock()) {
+        tracing::error!("automatic backup failed: {e}");
+    }
+    app.exit(0);
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let handle = app.handle().clone();
+    db::init_app_root(&handle)?;
+    db::init_app_data_dirs()?;
+    startup::init_logging();
+
+    let conn = db::open_and_migrate().inspect_err(|e| tracing::error!("database: {e}"))?;
+    if let Err(e) = commands::projects::purge_expired(&conn) {
+        tracing::warn!("trash cleanup failed: {e}");
+    }
+    let shortcut = startup::shortcut_setting(&conn);
+    let autostart = db::read_setting(&conn, startup::AUTOSTART_KEY).as_deref() == Some("true");
+    app.manage(DbConnection(Mutex::new(conn)));
+    app.manage(ReminderState::default());
+    app.manage(startup::ShortcutStatus::default());
+
+    // Neither of these may stop the app from opening.
+    let _ = startup::register_shortcut(&handle, &shortcut);
+    if let Err(e) = startup::apply_autostart(&handle, autostart) {
+        tracing::warn!("{e}");
+    }
+
+    let show_item = MenuItem::with_id(app, "show", "Abrir Commission Suite", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+    let mut tray = TrayIconBuilder::new()
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => reopen(app),
+            "quit" => quit(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
+                reopen(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+
+    watcher::spawn(handle.clone());
+    reminders::spawn_scheduler(handle.clone());
+    updater::check_for_update(&handle);
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_and_announce(app);
+            reopen(app);
         }))
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
@@ -39,119 +104,89 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
-                    // Ctrl+Shift+Space: pop the quick-capture input without
-                    // making the user leave whatever they're doing — bring
-                    // the window forward and let the frontend show the
-                    // floating input, wherever they currently are in the app.
-                    // Deliberately does NOT go through show_and_announce: the
-                    // window is almost always already visible when this
-                    // fires, and replaying the boot splash on every quick
-                    // capture would defeat "sin salir de lo que estás
-                    // haciendo" — that reopen animation is for actually
-                    // reopening the app, not this.
+                    // Quick capture: bring the window forward without leaving
+                    // the current screen.
                     if event.state() == ShortcutState::Pressed {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.unminimize();
-                            let _ = window.set_focus();
-                        }
+                        show_window(app);
                         let _ = app.emit("quickcapture:open", ());
                     }
                 })
                 .build(),
         )
         .on_window_event(|window, event| {
-            // Closing the window hides it instead of quitting — the app
-            // keeps living in the tray so the hourly reminder keeps firing.
-            // Only the tray's "Salir" actually exits the process.
+            // Closing hides to the tray so reminders keep working.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
             }
         })
-        .setup(|app| {
-            db::init_app_root(app.handle())?;
-            db::init_app_data_dirs(app.handle())?;
-            let conn = db::open_and_migrate()?;
-            app.manage(DbConnection(Mutex::new(conn)));
-            app.manage(ReminderState::default());
-
-            use tauri_plugin_autostart::ManagerExt;
-            let _ = app.autolaunch().enable();
-
-            let capture_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-            app.global_shortcut().register(capture_shortcut)?;
-
-            let show_item = MenuItem::with_id(app, "show", "Abrir Commission Suite", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-
-            TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .menu(&tray_menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => show_and_announce(app),
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let tauri::tray::TrayIconEvent::Click {
-                        button: tauri::tray::MouseButton::Left,
-                        button_state: tauri::tray::MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_and_announce(tray.app_handle());
-                    }
-                })
-                .build(app)?;
-
-            reminders::spawn_scheduler(app.handle().clone());
-            updater::check_for_update(app.handle());
-
-            Ok(())
-        })
+        .setup(setup)
         .invoke_handler(tauri::generate_handler![
             commands::projects::create_project,
-            commands::projects::get_project,
             commands::projects::list_projects,
             commands::projects::update_project,
             commands::projects::delete_project,
+            commands::projects::restore_project,
+            commands::projects::purge_project,
+            commands::projects::list_trash,
             commands::projects::set_project_status,
             commands::projects::mark_client_update_sent,
+            commands::projects::duplicate_project,
+            commands::projects::project_activity,
+            commands::projects::search,
+            commands::projects::set_project_tags,
             commands::references::import_project_reference,
             commands::references::add_clipboard_image_reference,
             commands::references::list_project_references,
             commands::references::delete_project_reference,
-            commands::history::list_project_status_history,
             commands::checklist::list_checklist_items,
             commands::checklist::add_checklist_item,
             commands::checklist::toggle_checklist_item,
+            commands::checklist::rename_checklist_item,
+            commands::checklist::reorder_checklist_items,
             commands::checklist::delete_checklist_item,
-            commands::reminders::log_reminder_triggered,
-            commands::reminders::acknowledge_reminder,
+            commands::checklist::list_templates,
+            commands::checklist::save_template,
+            commands::checklist::delete_template,
+            commands::payments::add_payment,
+            commands::payments::list_payments,
+            commands::payments::delete_payment,
+            commands::payments::add_time_entry,
+            commands::payments::list_time_entries,
+            commands::data::list_clients,
+            commands::data::update_client,
+            commands::data::list_tags,
+            commands::data::money_summary,
+            commands::data::checkin_streak,
             commands::reminders::acknowledge_active_reminder,
             commands::reminders::complete_focus_session,
-            commands::reminders::list_reminders_log,
-            commands::analytics::revenue_by_month,
-            commands::analytics::project_distribution,
-            commands::analytics::delivery_time_stats,
-            commands::analytics::revenue_by_client,
-            commands::settings::get_setting,
             commands::settings::set_setting,
             commands::settings::get_all_settings,
+            commands::settings::app_info,
+            commands::settings::set_autostart,
+            commands::settings::set_shortcut,
+            commands::settings::open_logs_folder,
+            commands::settings::log_error,
+            commands::analytics::analytics,
+            commands::analytics::export_csv,
             commands::backup::export_backup,
+            commands::backup::preview_backup,
             commands::backup::import_backup,
             commands::quick_capture::add_quick_capture,
             commands::quick_capture::list_quick_captures,
             commands::quick_capture::classify_quick_capture,
-            commands::quick_capture::dismiss_quick_capture,
+            commands::quick_capture::set_quick_capture_dismissed,
+            updater::check_update,
+            updater::install_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .run(tauri::generate_context!());
+
+    if let Err(e) = result {
+        tracing::error!("fatal: {e}");
+        eprintln!("fatal: {e}");
+        std::process::exit(1);
+    }
 }

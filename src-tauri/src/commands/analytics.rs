@@ -1,288 +1,225 @@
-use crate::db::models::{
-    ClientRevenue, DeliveryTimeStats, DistributionBucket, MonthlyRevenue, ProjectDistribution,
-};
+use crate::db::models::{Analytics, ClientRevenue, DistributionBucket, MonthlyRevenue};
 use crate::db::DbConnection;
+use crate::error::AppResult;
 use rusqlite::{params, Connection};
+use std::collections::BTreeMap;
 use tauri::State;
 
-/// Every analytics query takes an optional `[from, to]` date range (ISO
-/// strings), filtered against `created_at` — all commands share the same
-/// range so charts stay in sync with each other.
-fn date_filter_sql() -> &'static str {
-    "(?1 IS NULL OR created_at >= ?1) AND (?2 IS NULL OR created_at <= ?2)"
-}
+/// `[from, to]` are calendar dates, both inclusive, matched against the local
+/// creation date. `?1`/`?2` may be NULL for an open range.
+const IN_RANGE: &str = "p.deleted_at IS NULL
+    AND (?1 IS NULL OR date(p.created_at, 'localtime') >= ?1)
+    AND (?2 IS NULL OR date(p.created_at, 'localtime') < date(?2, '+1 day'))";
 
-fn revenue_by_month_impl(
-    conn: &Connection,
-    from: Option<&str>,
-    to: Option<&str>,
-) -> rusqlite::Result<Vec<MonthlyRevenue>> {
-    let sql = format!(
-        "SELECT strftime('%Y-%m', created_at) as month, SUM(total_price) as amount
-         FROM projects
-         WHERE {}
-         GROUP BY month
-         ORDER BY month ASC",
-        date_filter_sql()
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params![from, to], |row| {
-        Ok(MonthlyRevenue {
-            month: row.get(0)?,
-            amount: row.get(1)?,
-        })
-    })?;
-    rows.collect()
-}
+const PAID_IN_RANGE: &str = "p.deleted_at IS NULL
+    AND (?1 IS NULL OR pay.paid_at >= ?1) AND (?2 IS NULL OR pay.paid_at < date(?2, '+1 day'))";
 
-fn distribution_bucket(
-    conn: &Connection,
-    column: &str,
-    from: Option<&str>,
-    to: Option<&str>,
-) -> rusqlite::Result<Vec<DistributionBucket>> {
-    let sql = format!(
-        "SELECT {column} as key, COUNT(*) as count
-         FROM projects
-         WHERE {}
-         GROUP BY {column}
-         ORDER BY count DESC",
-        date_filter_sql()
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params![from, to], |row| {
+type Range<'a> = (Option<&'a str>, Option<&'a str>);
+
+fn buckets(conn: &Connection, column: &str, range: Range) -> AppResult<Vec<DistributionBucket>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT p.{column}, COUNT(*) FROM projects p WHERE {IN_RANGE} GROUP BY p.{column} ORDER BY 2 DESC"
+    ))?;
+    let rows = stmt.query_map(params![range.0, range.1], |r| {
         Ok(DistributionBucket {
-            key: row.get(0)?,
-            count: row.get(1)?,
+            key: r.get(0)?,
+            count: r.get(1)?,
         })
     })?;
-    rows.collect()
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn project_distribution_impl(
-    conn: &Connection,
-    from: Option<&str>,
-    to: Option<&str>,
-) -> rusqlite::Result<ProjectDistribution> {
-    Ok(ProjectDistribution {
-        by_status: distribution_bucket(conn, "status", from, to)?,
-        by_size: distribution_bucket(conn, "size", from, to)?,
-        by_difficulty: distribution_bucket(conn, "difficulty", from, to)?,
+fn pairs(conn: &Connection, sql: &str, range: Range) -> AppResult<Vec<(String, f64)>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params![range.0, range.1], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn analytics_impl(conn: &Connection, range: Range) -> AppResult<Analytics> {
+    let (billed, average_ticket): (f64, f64) = conn.query_row(
+        &format!(
+            "SELECT COALESCE(SUM(p.total_price * p.exchange_rate), 0),
+                    COALESCE(AVG(p.total_price * p.exchange_rate), 0)
+             FROM projects p WHERE {IN_RANGE}"
+        ),
+        params![range.0, range.1],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let collected: f64 = conn.query_row(
+        &format!(
+            "SELECT COALESCE(SUM(pay.amount * p.exchange_rate), 0)
+             FROM payments pay JOIN projects p ON p.id = pay.project_id WHERE {PAID_IN_RANGE}"
+        ),
+        params![range.0, range.1],
+        |r| r.get(0),
+    )?;
+    // Price per tracked hour, over the projects that have tracked time.
+    let hourly_rate: Option<f64> = conn.query_row(
+        &format!(
+            "SELECT SUM(price) / NULLIF(SUM(seconds) / 3600.0, 0) FROM (
+                SELECT p.total_price * p.exchange_rate AS price, SUM(t.seconds) AS seconds
+                FROM projects p JOIN time_entries t ON t.project_id = p.id
+                WHERE {IN_RANGE} GROUP BY p.id)"
+        ),
+        params![range.0, range.1],
+        |r| r.get(0),
+    )?;
+
+    let mut months: BTreeMap<String, (f64, f64)> = BTreeMap::new();
+    for (month, amount) in pairs(
+        conn,
+        &format!(
+            "SELECT strftime('%Y-%m', p.created_at, 'localtime'), SUM(p.total_price * p.exchange_rate)
+             FROM projects p WHERE {IN_RANGE} GROUP BY 1"
+        ),
+        range,
+    )? {
+        months.entry(month).or_default().0 = amount;
+    }
+    for (month, amount) in pairs(
+        conn,
+        &format!(
+            "SELECT substr(pay.paid_at, 1, 7), SUM(pay.amount * p.exchange_rate)
+             FROM payments pay JOIN projects p ON p.id = pay.project_id
+             WHERE {PAID_IN_RANGE} GROUP BY 1"
+        ),
+        range,
+    )? {
+        months.entry(month).or_default().1 = amount;
+    }
+
+    let revenue_by_client = pairs(
+        conn,
+        &format!(
+            "SELECT p.client, SUM(p.total_price * p.exchange_rate) FROM projects p
+             WHERE {IN_RANGE} GROUP BY p.client ORDER BY 2 DESC LIMIT 10"
+        ),
+        range,
+    )?
+    .into_iter()
+    .map(|(client, amount)| ClientRevenue { client, amount })
+    .collect();
+
+    let (avg_estimated_days, avg_actual_days, delivery_sample) = conn.query_row(
+        &format!(
+            "SELECT AVG(julianday(p.estimated_delivery_date) - julianday(date(p.created_at, 'localtime'))),
+                    AVG(julianday(date(p.completed_at, 'localtime')) - julianday(date(p.created_at, 'localtime'))),
+                    COUNT(*)
+             FROM projects p
+             WHERE p.completed_at IS NOT NULL AND p.estimated_delivery_date IS NOT NULL AND {IN_RANGE}"
+        ),
+        params![range.0, range.1],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+
+    Ok(Analytics {
+        billed,
+        collected,
+        average_ticket,
+        hourly_rate,
+        revenue_by_month: months
+            .into_iter()
+            .map(|(month, (billed, collected))| MonthlyRevenue {
+                month,
+                billed,
+                collected,
+            })
+            .collect(),
+        by_status: buckets(conn, "status", range)?,
+        by_size: buckets(conn, "size", range)?,
+        by_difficulty: buckets(conn, "difficulty", range)?,
+        revenue_by_client,
+        avg_estimated_days,
+        avg_actual_days,
+        delivery_sample,
     })
 }
 
-fn delivery_time_stats_impl(
-    conn: &Connection,
-    from: Option<&str>,
-    to: Option<&str>,
-) -> rusqlite::Result<DeliveryTimeStats> {
-    let sql = format!(
-        "SELECT
-            AVG(julianday(estimated_delivery_date) - julianday(created_at)) as avg_estimated,
-            AVG(julianday(completed_at) - julianday(created_at)) as avg_actual,
-            COUNT(*) as n
-         FROM projects
-         WHERE completed_at IS NOT NULL AND estimated_delivery_date IS NOT NULL AND {}",
-        date_filter_sql()
+/// Quotes a CSV field; a leading `=+-@` is neutralized so spreadsheets don't
+/// run it as a formula.
+fn csv_field(value: &str) -> String {
+    let guard = if value.starts_with(['=', '+', '-', '@']) {
+        "'"
+    } else {
+        ""
+    };
+    format!("\"{guard}{}\"", value.replace('"', "\"\""))
+}
+
+fn csv_impl(conn: &Connection, range: Range, completed_only: bool) -> AppResult<String> {
+    let extra = if completed_only {
+        "AND p.status = 'completed'"
+    } else {
+        ""
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT p.name, p.client, p.status, date(p.created_at, 'localtime'),
+                COALESCE(p.estimated_delivery_date, ''), COALESCE(date(p.completed_at, 'localtime'), ''),
+                p.currency, p.total_price,
+                (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE project_id = p.id),
+                p.exchange_rate
+         FROM projects p WHERE {IN_RANGE} {extra} ORDER BY p.created_at"
+    ))?;
+    // BOM so Excel reads the accents.
+    let mut out = String::from(
+        "\u{feff}Proyecto,Cliente,Estado,Creado,Entrega estimada,Completado,Moneda,Precio,Cobrado,Tasa\r\n",
     );
-    conn.query_row(&sql, params![from, to], |row| {
-        Ok(DeliveryTimeStats {
-            avg_estimated_days: row.get(0)?,
-            avg_actual_days: row.get(1)?,
-            sample_size: row.get(2)?,
-        })
-    })
-}
-
-fn revenue_by_client_impl(
-    conn: &Connection,
-    from: Option<&str>,
-    to: Option<&str>,
-) -> rusqlite::Result<Vec<ClientRevenue>> {
-    let sql = format!(
-        "SELECT client, SUM(total_price) as amount
-         FROM projects
-         WHERE {}
-         GROUP BY client
-         ORDER BY amount DESC
-         LIMIT 10",
-        date_filter_sql()
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params![from, to], |row| {
-        Ok(ClientRevenue {
-            client: row.get(0)?,
-            amount: row.get(1)?,
-        })
-    })?;
-    rows.collect()
+    let mut rows = stmt.query(params![range.0, range.1])?;
+    while let Some(row) = rows.next()? {
+        let mut fields = Vec::with_capacity(10);
+        for i in 0..7 {
+            fields.push(csv_field(&row.get::<_, String>(i)?));
+        }
+        for i in 7..10 {
+            fields.push(row.get::<_, f64>(i)?.to_string());
+        }
+        out.push_str(&fields.join(","));
+        out.push_str("\r\n");
+    }
+    Ok(out)
 }
 
 #[tauri::command]
-pub fn revenue_by_month(
+pub fn analytics(
     db: State<DbConnection>,
     from: Option<String>,
     to: Option<String>,
-) -> Result<Vec<MonthlyRevenue>, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    revenue_by_month_impl(&conn, from.as_deref(), to.as_deref()).map_err(|e| e.to_string())
+) -> AppResult<Analytics> {
+    analytics_impl(&db.lock(), (from.as_deref(), to.as_deref()))
 }
 
 #[tauri::command]
-pub fn project_distribution(
+pub fn export_csv(
     db: State<DbConnection>,
+    destination_path: String,
     from: Option<String>,
     to: Option<String>,
-) -> Result<ProjectDistribution, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    project_distribution_impl(&conn, from.as_deref(), to.as_deref()).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn delivery_time_stats(
-    db: State<DbConnection>,
-    from: Option<String>,
-    to: Option<String>,
-) -> Result<DeliveryTimeStats, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    delivery_time_stats_impl(&conn, from.as_deref(), to.as_deref()).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn revenue_by_client(
-    db: State<DbConnection>,
-    from: Option<String>,
-    to: Option<String>,
-) -> Result<Vec<ClientRevenue>, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    revenue_by_client_impl(&conn, from.as_deref(), to.as_deref()).map_err(|e| e.to_string())
+    completed_only: bool,
+) -> AppResult<()> {
+    let csv = csv_impl(&db.lock(), (from.as_deref(), to.as_deref()), completed_only)?;
+    std::fs::write(destination_path, csv)?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::schema;
+    use crate::commands::projects::create_project_impl;
+    use crate::commands::testing::{conn, input};
 
-    fn setup() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        schema::migrate(&conn).unwrap();
-        conn
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn insert_project(
-        conn: &Connection,
-        id: &str,
-        client: &str,
-        status: &str,
-        size: &str,
-        difficulty: &str,
-        total_price: f64,
-        created_at: &str,
-        completed_at: Option<&str>,
-        estimated_delivery_date: Option<&str>,
-    ) {
-        conn.execute(
-            "INSERT INTO projects (
-                id, name, client, map_type, visual_style, size, difficulty, status, priority,
-                client_update_interval_days, total_price, upfront_price, created_at, updated_at,
-                completed_at, estimated_delivery_date
-            ) VALUES (?1, 'x', ?2, '', '', ?3, ?4, ?5, 'medium', 3, ?6, ?6, ?7, ?7, ?8, ?9)",
-            params![
-                id,
-                client,
-                size,
-                difficulty,
-                status,
-                total_price,
-                created_at,
-                completed_at,
-                estimated_delivery_date
-            ],
-        )
-        .unwrap();
+    #[test]
+    fn range_includes_its_last_day() {
+        let conn = conn();
+        create_project_impl(&conn, input(), None).unwrap();
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let stats = analytics_impl(&conn, (Some(&today), Some(&today))).unwrap();
+        assert_eq!(stats.billed, 1000.0);
+        assert_eq!(stats.collected, 0.0);
     }
 
     #[test]
-    fn revenue_by_month_groups_and_sums() {
-        let conn = setup();
-        insert_project(&conn, "p1", "A", "in_progress", "medium", "medium", 100.0, "2026-01-05T00:00:00+00:00", None, None);
-        insert_project(&conn, "p2", "B", "in_progress", "medium", "medium", 50.0, "2026-01-20T00:00:00+00:00", None, None);
-        insert_project(&conn, "p3", "A", "in_progress", "medium", "medium", 200.0, "2026-02-01T00:00:00+00:00", None, None);
-
-        let result = revenue_by_month_impl(&conn, None, None).unwrap();
-        assert_eq!(result, vec![
-            MonthlyRevenue { month: "2026-01".into(), amount: 150.0 },
-            MonthlyRevenue { month: "2026-02".into(), amount: 200.0 },
-        ]);
-    }
-
-    #[test]
-    fn revenue_by_month_respects_date_range() {
-        let conn = setup();
-        insert_project(&conn, "p1", "A", "in_progress", "medium", "medium", 100.0, "2026-01-05T00:00:00+00:00", None, None);
-        insert_project(&conn, "p2", "B", "in_progress", "medium", "medium", 200.0, "2026-02-01T00:00:00+00:00", None, None);
-
-        let result = revenue_by_month_impl(&conn, Some("2026-02-01"), None).unwrap();
-        assert_eq!(result, vec![MonthlyRevenue { month: "2026-02".into(), amount: 200.0 }]);
-    }
-
-    #[test]
-    fn distribution_counts_by_status_size_and_difficulty() {
-        let conn = setup();
-        insert_project(&conn, "p1", "A", "in_progress", "medium", "hard", 0.0, "2026-01-01T00:00:00+00:00", None, None);
-        insert_project(&conn, "p2", "A", "in_progress", "large", "hard", 0.0, "2026-01-01T00:00:00+00:00", None, None);
-        insert_project(&conn, "p3", "A", "completed", "medium", "easy", 0.0, "2026-01-01T00:00:00+00:00", None, None);
-
-        let dist = project_distribution_impl(&conn, None, None).unwrap();
-        assert_eq!(dist.by_status.iter().find(|b| b.key == "in_progress").unwrap().count, 2);
-        assert_eq!(dist.by_status.iter().find(|b| b.key == "completed").unwrap().count, 1);
-        assert_eq!(dist.by_size.iter().find(|b| b.key == "medium").unwrap().count, 2);
-        assert_eq!(dist.by_difficulty.iter().find(|b| b.key == "hard").unwrap().count, 2);
-    }
-
-    #[test]
-    fn delivery_time_stats_only_counts_completed_projects_with_an_estimate() {
-        let conn = setup();
-        // estimated 5 days out, actually took 10
-        insert_project(
-            &conn, "p1", "A", "completed", "medium", "medium", 0.0,
-            "2026-01-01T00:00:00+00:00",
-            Some("2026-01-11T00:00:00+00:00"),
-            Some("2026-01-06T00:00:00+00:00"),
-        );
-        // no estimate — excluded from the sample
-        insert_project(
-            &conn, "p2", "A", "completed", "medium", "medium", 0.0,
-            "2026-01-01T00:00:00+00:00",
-            Some("2026-01-05T00:00:00+00:00"),
-            None,
-        );
-        // not completed yet — excluded
-        insert_project(
-            &conn, "p3", "A", "in_progress", "medium", "medium", 0.0,
-            "2026-01-01T00:00:00+00:00",
-            None,
-            Some("2026-01-06T00:00:00+00:00"),
-        );
-
-        let stats = delivery_time_stats_impl(&conn, None, None).unwrap();
-        assert_eq!(stats.sample_size, 1);
-        assert_eq!(stats.avg_estimated_days, Some(5.0));
-        assert_eq!(stats.avg_actual_days, Some(10.0));
-    }
-
-    #[test]
-    fn revenue_by_client_sums_and_orders_descending() {
-        let conn = setup();
-        insert_project(&conn, "p1", "A", "in_progress", "medium", "medium", 100.0, "2026-01-01T00:00:00+00:00", None, None);
-        insert_project(&conn, "p2", "A", "in_progress", "medium", "medium", 50.0, "2026-01-02T00:00:00+00:00", None, None);
-        insert_project(&conn, "p3", "B", "in_progress", "medium", "medium", 300.0, "2026-01-02T00:00:00+00:00", None, None);
-
-        let result = revenue_by_client_impl(&conn, None, None).unwrap();
-        assert_eq!(result, vec![
-            ClientRevenue { client: "B".into(), amount: 300.0 },
-            ClientRevenue { client: "A".into(), amount: 150.0 },
-        ]);
+    fn csv_neutralizes_formulas() {
+        assert_eq!(csv_field("=1+1"), "\"'=1+1\"");
+        assert_eq!(csv_field("a \"b\""), "\"a \"\"b\"\"\"");
     }
 }

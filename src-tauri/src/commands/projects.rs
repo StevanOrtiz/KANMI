@@ -1,10 +1,22 @@
-use crate::db::models::{Project, ProjectInput};
-use crate::db::schema::DEFAULT_CHECKLIST_TEMPLATE;
-use crate::db::{compute_next_client_update_due_at, compute_upfront_price, DbConnection};
+use crate::db::models::{Activity, Project, ProjectInput, SearchResult};
+use crate::db::{compute_next_client_update_due_at, new_id, now, DbConnection};
+use crate::error::{AppError, AppResult};
+use crate::rules::{rules, upfront_price};
 use rusqlite::{params, Connection, Row};
 use tauri::State;
 
+/// Project columns plus the figures every list and card needs.
+const SELECT_PROJECT: &str = "
+    SELECT p.*,
+        (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE project_id = p.id) AS paid_amount,
+        (SELECT COUNT(*) FROM project_checklist_items WHERE project_id = p.id) AS steps_total,
+        (SELECT COUNT(*) FROM project_checklist_items WHERE project_id = p.id AND done = 1) AS steps_done,
+        (SELECT group_concat(t.name, char(31)) FROM project_tags pt
+            JOIN tags t ON t.id = pt.tag_id WHERE pt.project_id = p.id) AS tag_names
+    FROM projects p";
+
 fn row_to_project(row: &Row) -> rusqlite::Result<Project> {
+    let tags: Option<String> = row.get("tag_names")?;
     Ok(Project {
         id: row.get("id")?,
         name: row.get("name")?,
@@ -18,42 +30,121 @@ fn row_to_project(row: &Row) -> rusqlite::Result<Project> {
         client_update_interval_days: row.get("client_update_interval_days")?,
         total_price: row.get("total_price")?,
         upfront_price: row.get("upfront_price")?,
+        upfront_percent: row.get("upfront_percent")?,
+        currency: row.get("currency")?,
+        exchange_rate: row.get("exchange_rate")?,
         estimated_delivery_date: row.get("estimated_delivery_date")?,
         short_description: row.get("short_description")?,
         client_contact: row.get("client_contact")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
         completed_at: row.get("completed_at")?,
+        deleted_at: row.get("deleted_at")?,
         last_client_update_at: row.get("last_client_update_at")?,
         next_client_update_due_at: row.get("next_client_update_due_at")?,
+        paid_amount: row.get("paid_amount")?,
+        steps_total: row.get("steps_total")?,
+        steps_done: row.get("steps_done")?,
+        tags: tags
+            .map(|t| t.split('\u{1f}').map(String::from).collect())
+            .unwrap_or_default(),
     })
 }
 
-fn create_project_impl(conn: &Connection, input: ProjectInput) -> rusqlite::Result<Project> {
-    let id = uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().to_rfc3339();
-    let upfront_price = compute_upfront_price(input.total_price);
-    // The update clock starts at creation, so the first "vencido" check
-    // has something to count from without requiring a manual update first.
-    let last_client_update_at = now.clone();
-    let next_due = compute_next_client_update_due_at(
-        Some(&last_client_update_at),
-        input.client_update_interval_days,
-    );
+fn validate(input: &ProjectInput) -> AppResult<()> {
+    let r = rules();
+    let check = |ok: bool, message: &str| {
+        if ok {
+            Ok(())
+        } else {
+            Err(AppError::Validation(message.into()))
+        }
+    };
+    check(!input.name.trim().is_empty(), "Poné un nombre.")?;
+    check(!input.client.trim().is_empty(), "Poné un cliente.")?;
+    check(input.total_price >= 0.0, "El precio no puede ser negativo.")?;
+    check(
+        (0.0..=100.0).contains(&input.upfront_percent),
+        "El anticipo va de 0 a 100 %.",
+    )?;
+    check(input.exchange_rate > 0.0, "La tasa debe ser mayor que 0.")?;
+    check(r.sizes.contains(&input.size), "Tamaño inválido.")?;
+    check(r.difficulties.contains(&input.difficulty), "Dificultad inválida.")?;
+    check(r.statuses.contains(&input.status), "Estado inválido.")?;
+    check(r.priorities.contains(&input.priority), "Prioridad inválida.")?;
+    check(
+        r.update_intervals.contains(&input.client_update_interval_days),
+        "Intervalo de update inválido.",
+    )?;
+    if let Some(date) = &input.estimated_delivery_date {
+        check(
+            chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok(),
+            "Fecha de entrega inválida.",
+        )?;
+    }
+    Ok(())
+}
 
+pub fn get_project_impl(conn: &Connection, id: &str) -> AppResult<Project> {
+    Ok(conn.query_row(
+        &format!("{SELECT_PROJECT} WHERE p.id = ?1"),
+        params![id],
+        row_to_project,
+    )?)
+}
+
+fn query_projects(conn: &Connection, filter: &str) -> AppResult<Vec<Project>> {
+    let mut stmt = conn.prepare(&format!("{SELECT_PROJECT} {filter}"))?;
+    let rows = stmt.query_map([], row_to_project)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn list_projects_impl(conn: &Connection) -> AppResult<Vec<Project>> {
+    query_projects(conn, "WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC")
+}
+
+fn add_history(conn: &Connection, id: &str, status: &str, at: &str) -> rusqlite::Result<()> {
     conn.execute(
+        "INSERT INTO project_status_history (id, project_id, status, changed_at) VALUES (?1, ?2, ?3, ?4)",
+        params![new_id(), id, status, at],
+    )?;
+    Ok(())
+}
+
+pub fn create_project_impl(
+    conn: &Connection,
+    input: ProjectInput,
+    template_id: Option<&str>,
+) -> AppResult<Project> {
+    validate(&input)?;
+    let steps: Vec<String> = match template_id {
+        Some(template) => {
+            let json: String = conn.query_row(
+                "SELECT items FROM checklist_templates WHERE id = ?1",
+                params![template],
+                |r| r.get(0),
+            )?;
+            serde_json::from_str(&json)?
+        }
+        None => rules().default_checklist.clone(),
+    };
+
+    let id = new_id();
+    let at = now();
+    let next_due = compute_next_client_update_due_at(Some(&at), input.client_update_interval_days);
+
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
         "INSERT INTO projects (
             id, name, client, map_type, visual_style, size, difficulty, status, priority,
-            client_update_interval_days, total_price, upfront_price, estimated_delivery_date,
-            short_description, client_contact, created_at, updated_at, completed_at,
-            last_client_update_at, next_client_update_due_at
-        ) VALUES (
-            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, NULL, ?18, ?19
-        )",
+            client_update_interval_days, total_price, upfront_price, upfront_percent, currency,
+            exchange_rate, estimated_delivery_date, short_description, client_contact,
+            created_at, updated_at, last_client_update_at, next_client_update_due_at
+        ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?19,?19,?20)",
         params![
             id,
-            input.name,
-            input.client,
+            input.name.trim(),
+            input.client.trim(),
             input.map_type,
             input.visual_style,
             input.size,
@@ -62,99 +153,62 @@ fn create_project_impl(conn: &Connection, input: ProjectInput) -> rusqlite::Resu
             input.priority,
             input.client_update_interval_days,
             input.total_price,
-            upfront_price,
+            upfront_price(input.total_price, input.upfront_percent),
+            input.upfront_percent,
+            input.currency,
+            input.exchange_rate,
             input.estimated_delivery_date,
             input.short_description,
             input.client_contact,
-            now,
-            now,
-            last_client_update_at,
+            at,
             next_due,
         ],
     )?;
-
-    for (position, label) in DEFAULT_CHECKLIST_TEMPLATE.iter().enumerate() {
-        conn.execute(
+    add_history(&tx, &id, &input.status, &at)?;
+    for (position, label) in steps.iter().enumerate() {
+        tx.execute(
             "INSERT INTO project_checklist_items (id, project_id, label, done, position, created_at)
              VALUES (?1, ?2, ?3, 0, ?4, ?5)",
-            params![uuid::Uuid::new_v4().to_string(), id, label, position as i64, now],
+            params![new_id(), id, label, position as i64, at],
         )?;
     }
-
-    conn.query_row("SELECT * FROM projects WHERE id = ?1", params![id], row_to_project)
+    crate::db::schema::link_clients(&tx)?;
+    tx.commit()?;
+    get_project_impl(conn, &id)
 }
 
-fn get_project_impl(conn: &Connection, id: &str) -> rusqlite::Result<Option<Project>> {
-    match conn.query_row("SELECT * FROM projects WHERE id = ?1", params![id], row_to_project) {
-        Ok(project) => Ok(Some(project)),
-        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-
-fn list_projects_impl(conn: &Connection) -> rusqlite::Result<Vec<Project>> {
-    let mut stmt = conn.prepare("SELECT * FROM projects ORDER BY created_at DESC")?;
-    let rows = stmt.query_map([], row_to_project)?;
-    rows.collect()
-}
-
-/// Stamps `completed_at` (once) and logs a `project_status_history` row.
-/// Shared by every path that can change a project's status — the full edit
-/// form and the dedicated status-only commands alike — so the history and
-/// archive behavior stay consistent no matter which UI triggered it.
-fn apply_status_change(conn: &Connection, id: &str, status: &str, now: &str) -> rusqlite::Result<()> {
-    if status == "completed" {
-        conn.execute(
-            "UPDATE projects SET completed_at = ?1 WHERE id = ?2 AND completed_at IS NULL",
-            params![now, id],
-        )?;
-    } else {
-        // Reopening clears completed_at so a later re-completion (and the
-        // delivery-time analytics that read it) reflect the new date, not
-        // whatever the project's first completion happened to be.
-        conn.execute(
-            "UPDATE projects SET completed_at = NULL WHERE id = ?1",
-            params![id],
-        )?;
-    }
-
+/// Records a status change. `completed_at` is kept while completed and cleared
+/// on reopen so a later completion reflects the new date.
+fn apply_status_change(conn: &Connection, id: &str, status: &str, at: &str) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT INTO project_status_history (id, project_id, status, changed_at)
-         VALUES (?1, ?2, ?3, ?4)",
-        params![uuid::Uuid::new_v4().to_string(), id, status, now],
+        "UPDATE projects SET completed_at = CASE WHEN ?1 = 'completed' THEN COALESCE(completed_at, ?2) END
+         WHERE id = ?3",
+        params![status, at, id],
     )?;
-    Ok(())
+    add_history(conn, id, status, at)
 }
 
-fn update_project_impl(
-    conn: &Connection,
-    id: &str,
-    input: ProjectInput,
-) -> rusqlite::Result<Project> {
-    let now = chrono::Utc::now().to_rfc3339();
-    let upfront_price = compute_upfront_price(input.total_price);
-
-    let (last_client_update_at, previous_status): (Option<String>, String) = conn.query_row(
-        "SELECT last_client_update_at, status FROM projects WHERE id = ?1",
-        params![id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
+pub fn update_project_impl(conn: &Connection, id: &str, input: ProjectInput) -> AppResult<Project> {
+    validate(&input)?;
+    let previous = get_project_impl(conn, id)?;
+    let at = now();
     let next_due = compute_next_client_update_due_at(
-        last_client_update_at.as_deref(),
+        previous.last_client_update_at.as_deref(),
         input.client_update_interval_days,
     );
 
-    conn.execute(
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
         "UPDATE projects SET
             name = ?1, client = ?2, map_type = ?3, visual_style = ?4, size = ?5,
             difficulty = ?6, status = ?7, priority = ?8, client_update_interval_days = ?9,
-            total_price = ?10, upfront_price = ?11, estimated_delivery_date = ?12,
-            short_description = ?13, client_contact = ?14, updated_at = ?15,
-            next_client_update_due_at = ?16
-        WHERE id = ?17",
+            total_price = ?10, upfront_price = ?11, upfront_percent = ?12, currency = ?13,
+            exchange_rate = ?14, estimated_delivery_date = ?15, short_description = ?16,
+            client_contact = ?17, updated_at = ?18, next_client_update_due_at = ?19
+        WHERE id = ?20",
         params![
-            input.name,
-            input.client,
+            input.name.trim(),
+            input.client.trim(),
             input.map_type,
             input.visual_style,
             input.size,
@@ -163,84 +217,248 @@ fn update_project_impl(
             input.priority,
             input.client_update_interval_days,
             input.total_price,
-            upfront_price,
+            upfront_price(input.total_price, input.upfront_percent),
+            input.upfront_percent,
+            input.currency,
+            input.exchange_rate,
             input.estimated_delivery_date,
             input.short_description,
             input.client_contact,
-            now,
+            at,
             next_due,
             id,
         ],
     )?;
-
-    if input.status != previous_status {
-        apply_status_change(conn, id, &input.status, &now)?;
+    if input.status != previous.status {
+        apply_status_change(&tx, id, &input.status, &at)?;
     }
-
-    conn.query_row("SELECT * FROM projects WHERE id = ?1", params![id], row_to_project)
+    crate::db::schema::link_clients(&tx)?;
+    tx.commit()?;
+    get_project_impl(conn, id)
 }
 
-fn delete_project_impl(conn: &Connection, id: &str) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+pub fn set_project_status_impl(conn: &Connection, id: &str, status: &str) -> AppResult<Project> {
+    if !rules().statuses.iter().any(|s| s == status) {
+        return Err(AppError::Validation("Estado inválido.".into()));
+    }
+    let at = now();
+    let tx = conn.unchecked_transaction()?;
+    let changed = tx.execute(
+        "UPDATE projects SET status = ?1, updated_at = ?2 WHERE id = ?3 AND status != ?1",
+        params![status, at, id],
+    )?;
+    if changed > 0 {
+        apply_status_change(&tx, id, status, &at)?;
+    }
+    tx.commit()?;
+    get_project_impl(conn, id)
+}
+
+fn mark_client_update_sent_impl(conn: &Connection, id: &str) -> AppResult<Project> {
+    let at = now();
+    let interval = get_project_impl(conn, id)?.client_update_interval_days;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE projects SET last_client_update_at = ?1, next_client_update_due_at = ?2, updated_at = ?1
+         WHERE id = ?3",
+        params![at, compute_next_client_update_due_at(Some(&at), interval), id],
+    )?;
+    tx.execute(
+        "INSERT INTO reminders_log (id, project_id, type, triggered_at, acknowledged_at)
+         VALUES (?1, ?2, 'client_update_sent', ?3, ?3)",
+        params![new_id(), id, at],
+    )?;
+    tx.commit()?;
+    get_project_impl(conn, id)
+}
+
+/// Moves a project to the trash (or back).
+pub fn set_deleted_impl(conn: &Connection, id: &str, deleted: bool) -> AppResult<()> {
+    let at = deleted.then(now);
+    conn.execute(
+        "UPDATE projects SET deleted_at = ?1, updated_at = ?2 WHERE id = ?3",
+        params![at, now(), id],
+    )?;
     Ok(())
 }
 
-fn set_project_status_impl(conn: &Connection, id: &str, status: &str) -> rusqlite::Result<Project> {
-    let now = chrono::Utc::now().to_rfc3339();
-
-    conn.execute(
-        "UPDATE projects SET status = ?1, updated_at = ?2 WHERE id = ?3",
-        params![status, now, id],
-    )?;
-
-    apply_status_change(conn, id, status, &now)?;
-
-    conn.query_row("SELECT * FROM projects WHERE id = ?1", params![id], row_to_project)
+/// Deletes for good; files are removed only after the database delete worked.
+pub fn purge_project_impl(conn: &Connection, id: &str) -> AppResult<()> {
+    // Never treat an arbitrary string as a directory name.
+    if uuid::Uuid::parse_str(id).is_err() {
+        return Err(AppError::Validation("Identificador inválido.".into()));
+    }
+    conn.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+    let dir = crate::db::projects_dir().join(id);
+    if dir.exists() {
+        std::fs::remove_dir_all(dir)?;
+    }
+    Ok(())
 }
 
-fn mark_client_update_sent_impl(conn: &Connection, id: &str) -> rusqlite::Result<Project> {
-    let now = chrono::Utc::now().to_rfc3339();
+/// Permanently removes projects that have been in the trash for 30 days.
+pub fn purge_expired(conn: &Connection) -> AppResult<()> {
+    let cutoff = (chrono::Utc::now() - chrono::Duration::days(30)).to_rfc3339();
+    let ids: Vec<String> = conn
+        .prepare("SELECT id FROM projects WHERE deleted_at IS NOT NULL AND deleted_at < ?1")?
+        .query_map(params![cutoff], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        purge_project_impl(conn, &id)?;
+    }
+    Ok(())
+}
 
-    let interval_days: i64 = conn.query_row(
-        "SELECT client_update_interval_days FROM projects WHERE id = ?1",
-        params![id],
-        |row| row.get(0),
+fn duplicate_project_impl(conn: &Connection, id: &str) -> AppResult<Project> {
+    let source = get_project_impl(conn, id)?;
+    let copy = create_project_impl(
+        conn,
+        ProjectInput {
+            name: format!("{} (copia)", source.name),
+            client: source.client,
+            map_type: source.map_type,
+            visual_style: source.visual_style,
+            size: source.size,
+            difficulty: source.difficulty,
+            status: "waiting_payment".into(),
+            priority: source.priority,
+            client_update_interval_days: source.client_update_interval_days,
+            total_price: source.total_price,
+            upfront_percent: source.upfront_percent,
+            currency: source.currency,
+            exchange_rate: source.exchange_rate,
+            estimated_delivery_date: None,
+            short_description: source.short_description,
+            client_contact: source.client_contact,
+        },
+        None,
     )?;
-    let next_due = compute_next_client_update_due_at(Some(&now), interval_days);
 
-    conn.execute(
-        "UPDATE projects SET last_client_update_at = ?1, next_client_update_due_at = ?2, updated_at = ?3
-         WHERE id = ?4",
-        params![now, next_due, now, id],
+    // Replace the default steps with the original project's (not done).
+    let steps = crate::commands::checklist::list_impl(conn, id)?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM project_checklist_items WHERE project_id = ?1",
+        params![copy.id],
     )?;
+    let mut ids = std::collections::HashMap::new();
+    for step in &steps {
+        ids.insert(step.id.clone(), new_id());
+    }
+    for step in &steps {
+        tx.execute(
+            "INSERT INTO project_checklist_items
+                (id, project_id, parent_id, label, done, position, created_at, description, estimate_hours)
+             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8)",
+            params![
+                ids[&step.id],
+                copy.id,
+                step.parent_id.as_ref().and_then(|p| ids.get(p)),
+                step.label,
+                step.position,
+                now(),
+                step.description,
+                step.estimate_hours
+            ],
+        )?;
+    }
+    tx.commit()?;
+    get_project_impl(conn, &copy.id)
+}
 
-    // Logged (already acknowledged) so the weekly check-in streak on the
-    // dashboard can be derived from reminders_log instead of a separate table.
-    conn.execute(
-        "INSERT INTO reminders_log (id, project_id, type, triggered_at, acknowledged_at)
-         VALUES (?1, ?2, 'client_update_sent', ?3, ?3)",
-        params![uuid::Uuid::new_v4().to_string(), id, now],
+fn activity_impl(conn: &Connection, id: &str) -> AppResult<Vec<Activity>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, 'status' AS kind, changed_at AS at, status AS detail, NULL AS amount
+            FROM project_status_history WHERE project_id = ?1
+         UNION ALL
+         SELECT id, 'step', completed_at, label, NULL
+            FROM project_checklist_items WHERE project_id = ?1 AND done = 1 AND completed_at IS NOT NULL
+         UNION ALL
+         SELECT id, 'payment', paid_at, currency, amount FROM payments WHERE project_id = ?1
+         UNION ALL
+         SELECT id, 'reminder', triggered_at, type, NULL FROM reminders_log WHERE project_id = ?1
+         UNION ALL
+         SELECT id, 'created', created_at, name, NULL FROM projects WHERE id = ?1
+         ORDER BY at DESC",
     )?;
+    let rows = stmt.query_map(params![id], |r| {
+        Ok(Activity {
+            id: r.get(0)?,
+            kind: r.get(1)?,
+            at: r.get(2)?,
+            detail: r.get(3)?,
+            amount: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
 
-    conn.query_row("SELECT * FROM projects WHERE id = ?1", params![id], row_to_project)
+fn search_impl(conn: &Connection, query: &str) -> AppResult<Vec<SearchResult>> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let escaped = query
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    let mut stmt = conn.prepare(
+        "SELECT id, name, client,
+            CASE
+                WHEN name LIKE ?1 ESCAPE '\\' THEN 'Proyecto'
+                WHEN client LIKE ?1 ESCAPE '\\' THEN 'Cliente'
+                ELSE 'Notas'
+            END
+         FROM projects p
+         WHERE deleted_at IS NULL AND (
+            name LIKE ?1 ESCAPE '\\' OR client LIKE ?1 ESCAPE '\\'
+            OR short_description LIKE ?1 ESCAPE '\\'
+            OR EXISTS (SELECT 1 FROM quick_captures q WHERE q.project_id = p.id AND q.text LIKE ?1 ESCAPE '\\')
+            OR EXISTS (SELECT 1 FROM project_checklist_items i WHERE i.project_id = p.id AND i.label LIKE ?1 ESCAPE '\\'))
+         ORDER BY updated_at DESC LIMIT 12",
+    )?;
+    let rows = stmt.query_map(params![format!("%{escaped}%")], |r| {
+        Ok(SearchResult {
+            project_id: r.get(0)?,
+            title: r.get(1)?,
+            subtitle: r.get(2)?,
+            matched: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn set_tags_impl(conn: &Connection, id: &str, tags: &[String]) -> AppResult<Project> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM project_tags WHERE project_id = ?1", params![id])?;
+    for tag in tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+        tx.execute(
+            "INSERT OR IGNORE INTO tags (id, name) VALUES (?1, ?2)",
+            params![new_id(), tag],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO project_tags (project_id, tag_id)
+             SELECT ?1, id FROM tags WHERE name = ?2",
+            params![id, tag],
+        )?;
+    }
+    tx.execute("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM project_tags)", [])?;
+    tx.commit()?;
+    get_project_impl(conn, id)
 }
 
 #[tauri::command]
-pub fn create_project(db: State<DbConnection>, input: ProjectInput) -> Result<Project, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    create_project_impl(&conn, input).map_err(|e| e.to_string())
+pub fn create_project(
+    db: State<DbConnection>,
+    input: ProjectInput,
+    template_id: Option<String>,
+) -> AppResult<Project> {
+    create_project_impl(&db.lock(), input, template_id.as_deref())
 }
 
 #[tauri::command]
-pub fn get_project(db: State<DbConnection>, id: String) -> Result<Option<Project>, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    get_project_impl(&conn, &id).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn list_projects(db: State<DbConnection>) -> Result<Vec<Project>, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    list_projects_impl(&conn).map_err(|e| e.to_string())
+pub fn list_projects(db: State<DbConnection>) -> AppResult<Vec<Project>> {
+    list_projects_impl(&db.lock())
 }
 
 #[tauri::command]
@@ -248,15 +466,31 @@ pub fn update_project(
     db: State<DbConnection>,
     id: String,
     input: ProjectInput,
-) -> Result<Project, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    update_project_impl(&conn, &id, input).map_err(|e| e.to_string())
+) -> AppResult<Project> {
+    update_project_impl(&db.lock(), &id, input)
 }
 
 #[tauri::command]
-pub fn delete_project(db: State<DbConnection>, id: String) -> Result<(), String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    delete_project_impl(&conn, &id).map_err(|e| e.to_string())
+pub fn delete_project(db: State<DbConnection>, id: String) -> AppResult<()> {
+    set_deleted_impl(&db.lock(), &id, true)
+}
+
+#[tauri::command]
+pub fn restore_project(db: State<DbConnection>, id: String) -> AppResult<()> {
+    set_deleted_impl(&db.lock(), &id, false)
+}
+
+#[tauri::command]
+pub fn purge_project(db: State<DbConnection>, id: String) -> AppResult<()> {
+    purge_project_impl(&db.lock(), &id)
+}
+
+#[tauri::command]
+pub fn list_trash(db: State<DbConnection>) -> AppResult<Vec<Project>> {
+    query_projects(
+        &db.lock(),
+        "WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC",
+    )
 }
 
 #[tauri::command]
@@ -264,211 +498,105 @@ pub fn set_project_status(
     db: State<DbConnection>,
     id: String,
     status: String,
-) -> Result<Project, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    set_project_status_impl(&conn, &id, &status).map_err(|e| e.to_string())
+) -> AppResult<Project> {
+    set_project_status_impl(&db.lock(), &id, &status)
 }
 
 #[tauri::command]
-pub fn mark_client_update_sent(db: State<DbConnection>, id: String) -> Result<Project, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    mark_client_update_sent_impl(&conn, &id).map_err(|e| e.to_string())
+pub fn mark_client_update_sent(db: State<DbConnection>, id: String) -> AppResult<Project> {
+    mark_client_update_sent_impl(&db.lock(), &id)
+}
+
+#[tauri::command]
+pub fn duplicate_project(db: State<DbConnection>, id: String) -> AppResult<Project> {
+    duplicate_project_impl(&db.lock(), &id)
+}
+
+#[tauri::command]
+pub fn project_activity(db: State<DbConnection>, id: String) -> AppResult<Vec<Activity>> {
+    activity_impl(&db.lock(), &id)
+}
+
+#[tauri::command]
+pub fn search(db: State<DbConnection>, query: String) -> AppResult<Vec<SearchResult>> {
+    search_impl(&db.lock(), &query)
+}
+
+#[tauri::command]
+pub fn set_project_tags(
+    db: State<DbConnection>,
+    id: String,
+    tags: Vec<String>,
+) -> AppResult<Project> {
+    set_tags_impl(&db.lock(), &id, &tags)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::schema;
-
-    fn setup() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        schema::migrate(&conn).unwrap();
-        conn
-    }
-
-    fn sample_input() -> ProjectInput {
-        ProjectInput {
-            name: "Isla Volcanica".into(),
-            client: "ClienteX".into(),
-            map_type: "Roblox map".into(),
-            visual_style: "low-poly".into(),
-            size: "medium".into(),
-            difficulty: "medium".into(),
-            status: "in_progress".into(),
-            priority: "high".into(),
-            client_update_interval_days: 3,
-            total_price: 1000.0,
-            estimated_delivery_date: None,
-            short_description: Some("Prueba".into()),
-            client_contact: None,
-        }
-    }
+    use crate::commands::testing::{conn, input, sandbox};
 
     #[test]
-    fn create_computes_upfront_price_and_next_due_date() {
-        let conn = setup();
-        let project = create_project_impl(&conn, sample_input()).unwrap();
-
-        assert_eq!(project.upfront_price, 500.0);
-        assert!(project.last_client_update_at.is_some());
-        assert!(project.next_client_update_due_at.is_some());
-
-        // next due = last update + 3 days
-        let last = chrono::DateTime::parse_from_rfc3339(
-            project.last_client_update_at.as_deref().unwrap(),
-        )
-        .unwrap();
-        let due = chrono::DateTime::parse_from_rfc3339(
-            project.next_client_update_due_at.as_deref().unwrap(),
-        )
-        .unwrap();
-        assert_eq!((due - last).num_days(), 3);
-    }
-
-    #[test]
-    fn create_seeds_the_default_checklist_template() {
-        let conn = setup();
-        let project = create_project_impl(&conn, sample_input()).unwrap();
-
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM project_checklist_items WHERE project_id = ?1",
-                params![project.id],
-                |r| r.get(0),
-            )
+    fn create_derives_prices_history_checklist_and_client() {
+        let conn = conn();
+        let p = create_project_impl(&conn, input(), None).unwrap();
+        assert_eq!(p.upfront_price, 500.0);
+        assert_eq!(p.steps_total, 7);
+        assert!(p.next_client_update_due_at.is_some());
+        let activity = activity_impl(&conn, &p.id).unwrap();
+        assert!(activity.iter().any(|a| a.kind == "status"));
+        let clients: i64 = conn
+            .query_row("SELECT COUNT(*) FROM clients", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, DEFAULT_CHECKLIST_TEMPLATE.len() as i64);
-
-        let first_label: String = conn
-            .query_row(
-                "SELECT label FROM project_checklist_items WHERE project_id = ?1 ORDER BY position ASC LIMIT 1",
-                params![project.id],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(first_label, DEFAULT_CHECKLIST_TEMPLATE[0]);
+        assert_eq!(clients, 1);
     }
 
     #[test]
-    fn update_recomputes_upfront_price_from_new_total() {
-        let conn = setup();
-        let created = create_project_impl(&conn, sample_input()).unwrap();
-
-        let mut input = sample_input();
-        input.total_price = 250.0;
-        let updated = update_project_impl(&conn, &created.id, input).unwrap();
-
-        assert_eq!(updated.upfront_price, 125.0);
+    fn create_rejects_bad_input_without_leaving_rows() {
+        let conn = conn();
+        let mut bad = input();
+        bad.name = "  ".into();
+        assert!(create_project_impl(&conn, bad, None).is_err());
+        assert!(list_projects_impl(&conn).unwrap().is_empty());
     }
 
     #[test]
-    fn update_logs_history_and_stamps_completed_at_when_status_changes_via_the_form() {
-        let conn = setup();
-        let created = create_project_impl(&conn, sample_input()).unwrap();
-
-        let mut input = sample_input();
-        input.status = "completed".into();
-        let updated = update_project_impl(&conn, &created.id, input).unwrap();
-
-        assert_eq!(updated.status, "completed");
-        assert!(updated.completed_at.is_some());
-
-        let history_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM project_status_history WHERE project_id = ?1",
-                params![created.id],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(history_count, 1);
-    }
-
-    #[test]
-    fn update_does_not_log_history_when_status_is_unchanged() {
-        let conn = setup();
-        let created = create_project_impl(&conn, sample_input()).unwrap();
-
-        let mut input = sample_input();
-        input.total_price = 999.0; // change something else, status stays the same
-        update_project_impl(&conn, &created.id, input).unwrap();
-
-        let history_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM project_status_history WHERE project_id = ?1",
-                params![created.id],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(history_count, 0);
-    }
-
-    #[test]
-    fn mark_client_update_sent_resets_the_due_date() {
-        let conn = setup();
-        let created = create_project_impl(&conn, sample_input()).unwrap();
-        let first_due = created.next_client_update_due_at.clone();
-
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        let updated = mark_client_update_sent_impl(&conn, &created.id).unwrap();
-
-        assert_ne!(updated.next_client_update_due_at, first_due);
-        assert_ne!(updated.last_client_update_at, created.last_client_update_at);
-
-        let logged: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM reminders_log WHERE project_id = ?1 AND type = 'client_update_sent'",
-                params![created.id],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(logged, 1);
-    }
-
-    #[test]
-    fn set_status_records_history_and_stamps_completed_at() {
-        let conn = setup();
-        let created = create_project_impl(&conn, sample_input()).unwrap();
-
-        let updated = set_project_status_impl(&conn, &created.id, "completed").unwrap();
-        assert_eq!(updated.status, "completed");
-        assert!(updated.completed_at.is_some());
-
-        let history_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM project_status_history WHERE project_id = ?1",
-                params![created.id],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(history_count, 1);
-    }
-
-    #[test]
-    fn reopening_a_completed_project_clears_completed_at() {
-        let conn = setup();
-        let created = create_project_impl(&conn, sample_input()).unwrap();
-        let completed = set_project_status_impl(&conn, &created.id, "completed").unwrap();
-        assert!(completed.completed_at.is_some());
-
-        let reopened = set_project_status_impl(&conn, &created.id, "in_progress").unwrap();
+    fn completion_is_stamped_and_cleared_on_reopen() {
+        let conn = conn();
+        let p = create_project_impl(&conn, input(), None).unwrap();
+        let done = set_project_status_impl(&conn, &p.id, "completed").unwrap();
+        assert!(done.completed_at.is_some());
+        let reopened = set_project_status_impl(&conn, &p.id, "in_progress").unwrap();
         assert!(reopened.completed_at.is_none());
-
-        // Re-completing stamps a fresh completed_at rather than staying null.
-        let recompleted = set_project_status_impl(&conn, &created.id, "completed").unwrap();
-        assert!(recompleted.completed_at.is_some());
     }
 
     #[test]
-    fn list_and_delete_round_trip() {
-        let conn = setup();
-        let created = create_project_impl(&conn, sample_input()).unwrap();
+    fn trash_hides_restores_and_purges_files() {
+        sandbox();
+        let conn = conn();
+        let p = create_project_impl(&conn, input(), None).unwrap();
+        let dir = crate::db::projects_dir().join(&p.id);
+        std::fs::create_dir_all(&dir).unwrap();
 
+        set_deleted_impl(&conn, &p.id, true).unwrap();
+        assert!(list_projects_impl(&conn).unwrap().is_empty());
+        set_deleted_impl(&conn, &p.id, false).unwrap();
         assert_eq!(list_projects_impl(&conn).unwrap().len(), 1);
-        assert!(get_project_impl(&conn, &created.id).unwrap().is_some());
 
-        delete_project_impl(&conn, &created.id).unwrap();
+        purge_project_impl(&conn, &p.id).unwrap();
+        assert!(!dir.exists());
+        assert!(purge_project_impl(&conn, "..").is_err());
+    }
 
-        assert_eq!(list_projects_impl(&conn).unwrap().len(), 0);
-        assert!(get_project_impl(&conn, &created.id).unwrap().is_none());
+    #[test]
+    fn duplicate_tags_and_search() {
+        let conn = conn();
+        let p = create_project_impl(&conn, input(), None).unwrap();
+        let copy = duplicate_project_impl(&conn, &p.id).unwrap();
+        assert_eq!(copy.steps_total, 7);
+        let tagged = set_tags_impl(&conn, &p.id, &["mapa".into(), "urgente".into()]).unwrap();
+        assert_eq!(tagged.tags.len(), 2);
+        assert_eq!(search_impl(&conn, "volcan").unwrap().len(), 2);
+        assert!(search_impl(&conn, "100%").unwrap().is_empty());
     }
 }

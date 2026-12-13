@@ -1,0 +1,11 @@
+{
+  "statuses": ["waiting_payment", "in_progress", "in_revision", "delivered", "post_delivery_support", "completed"],
+  "openStatuses": ["waiting_payment", "in_progress", "in_revision"],
+  "sizes": ["small", "medium", "large", "xo"],
+  "difficulties": ["easy", "medium", "hard"],
+  "priorities": ["low", "medium", "high"],
+  "updateIntervals": [2, 3, 4, 5],
+  "defaultUpfrontPercent": 50,
+  "defaultCurrency": "USD",
+  "defaultChecklist": ["Blockout", "Assets", "Texturizado", "Iluminación", "Optimización", "Exportar", "Entrega"]
+}

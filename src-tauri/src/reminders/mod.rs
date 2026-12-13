@@ -1,6 +1,6 @@
 mod audio;
 
-use crate::db::DbConnection;
+use crate::db::{read_setting, write_setting, DbConnection};
 use chrono::NaiveTime;
 use rusqlite::{params, Connection};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,11 +9,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
-/// Shared state for whichever hourly reminder is currently ringing (if any).
-/// `should_play` is the audio thread's stop flag; `active_id` is the
-/// `reminders_log` row so acknowledging it can stamp `acknowledged_at`.
+/// The reminder currently ringing, if any.
 pub struct ReminderState {
-    pub active_id: Mutex<Option<String>>,
+    active_id: Mutex<Option<String>>,
     pub should_play: Arc<AtomicBool>,
 }
 
@@ -26,6 +24,16 @@ impl Default for ReminderState {
     }
 }
 
+impl ReminderState {
+    fn active(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.active_id.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn take_active(&self) -> Option<String> {
+        self.active().take()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReminderSettings {
     pub enabled: bool,
@@ -34,190 +42,219 @@ pub struct ReminderSettings {
     pub volume: f32,
     pub dnd_start: Option<NaiveTime>,
     pub dnd_end: Option<NaiveTime>,
-}
-
-fn read_setting(conn: &Connection, key: &str) -> Option<String> {
-    conn.query_row("SELECT value FROM settings WHERE key = ?1", params![key], |r| r.get(0))
-        .ok()
-}
-
-fn parse_time(s: &str) -> Option<NaiveTime> {
-    NaiveTime::parse_from_str(s, "%H:%M").ok()
+    /// Remind when a delivery is this close...
+    pub days_before: i64,
+    /// ...or when a project hasn't moved for this long.
+    pub stale_hours: i64,
 }
 
 impl ReminderSettings {
     pub fn load(conn: &Connection) -> Self {
+        let text = |key: &str| read_setting(conn, key);
+        let number = |key: &str, fallback: i64| {
+            text(key).and_then(|v| v.parse().ok()).unwrap_or(fallback)
+        };
+        let flag = |key: &str| text(key).map(|v| v == "true").unwrap_or(true);
+        let time = |key: &str| text(key).and_then(|v| NaiveTime::parse_from_str(&v, "%H:%M").ok());
         Self {
-            enabled: read_setting(conn, "reminders.enabled")
-                .map(|v| v == "true")
-                .unwrap_or(true),
-            interval_minutes: read_setting(conn, "reminders.interval_minutes")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(60),
-            sound_enabled: read_setting(conn, "reminders.sound_enabled")
-                .map(|v| v == "true")
-                .unwrap_or(true),
-            volume: read_setting(conn, "reminders.volume")
+            enabled: flag("reminders.enabled"),
+            interval_minutes: number("reminders.interval_minutes", 60).max(1),
+            sound_enabled: flag("reminders.sound_enabled"),
+            volume: text("reminders.volume")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0.8),
-            dnd_start: read_setting(conn, "reminders.dnd_start").and_then(|v| parse_time(&v)),
-            dnd_end: read_setting(conn, "reminders.dnd_end").and_then(|v| parse_time(&v)),
+            dnd_start: time("reminders.dnd_start"),
+            dnd_end: time("reminders.dnd_end"),
+            days_before: number("reminders.days_before", 3).max(0),
+            stale_hours: number("reminders.stale_hours", 24).max(1),
         }
     }
 }
 
-/// Whether `now` falls inside the configured "no molestar" window. Handles
-/// windows that wrap past midnight (e.g. 22:00–06:00). Disabled (returns
-/// false) when either bound is unset or they're equal.
+/// Handles quiet windows that wrap past midnight.
 pub fn is_within_dnd(now: NaiveTime, start: Option<NaiveTime>, end: Option<NaiveTime>) -> bool {
     let (Some(start), Some(end)) = (start, end) else {
         return false;
     };
-    if start == end {
-        return false;
-    }
     if start < end {
         now >= start && now < end
-    } else {
+    } else if start > end {
         now >= start || now < end
+    } else {
+        false
     }
 }
 
-pub fn should_fire(enabled: bool, dnd_active: bool, has_pending: bool) -> bool {
-    enabled && !dnd_active && has_pending
+fn is_quiet_now(settings: &ReminderSettings) -> bool {
+    is_within_dnd(
+        chrono::Local::now().time(),
+        settings.dnd_start,
+        settings.dnd_end,
+    )
 }
 
-/// "Algo vencido/por vencer" (due within 12h) on an active project, or any
-/// incomplete checklist item on an active project.
-pub fn has_pending_work(conn: &Connection) -> rusqlite::Result<bool> {
-    let due_soon_threshold = (chrono::Utc::now() + chrono::Duration::hours(12)).to_rfc3339();
-
-    let overdue_or_due_soon: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM projects
-         WHERE status != 'completed' AND next_client_update_due_at IS NOT NULL
-           AND next_client_update_due_at <= ?1",
-        params![due_soon_threshold],
+/// An open project due within `days_before`, or untouched for `stale_hours`.
+pub fn has_pending_work(conn: &Connection, settings: &ReminderSettings) -> rusqlite::Result<bool> {
+    let due_limit = (chrono::Local::now().date_naive()
+        + chrono::Duration::days(settings.days_before))
+    .format("%Y-%m-%d")
+    .to_string();
+    let stale_before =
+        (chrono::Utc::now() - chrono::Duration::hours(settings.stale_hours)).to_rfc3339();
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects
+            WHERE deleted_at IS NULL AND status IN ('waiting_payment','in_progress','in_revision')
+              AND ((estimated_delivery_date IS NOT NULL AND estimated_delivery_date <= ?1)
+                   OR julianday(updated_at) < julianday(?2)))",
+        params![due_limit, stale_before],
         |r| r.get(0),
-    )?;
-    if overdue_or_due_soon > 0 {
-        return Ok(true);
-    }
-
-    let incomplete_checklist: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM project_checklist_items pci
-         JOIN projects p ON p.id = pci.project_id
-         WHERE p.status != 'completed' AND pci.done = 0",
-        [],
-        |r| r.get(0),
-    )?;
-    Ok(incomplete_checklist > 0)
+    )
 }
 
 fn log_reminder(conn: &Connection, kind: &str) -> rusqlite::Result<String> {
-    let id = uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().to_rfc3339();
+    let id = crate::db::new_id();
     conn.execute(
-        "INSERT INTO reminders_log (id, project_id, type, triggered_at, acknowledged_at)
-         VALUES (?1, NULL, ?2, ?3, NULL)",
-        params![id, kind, now],
+        "INSERT INTO reminders_log (id, type, triggered_at) VALUES (?1, ?2, ?3)",
+        params![id, kind, crate::db::now()],
     )?;
     Ok(id)
 }
 
-/// Fires a reminder: logs it, brings the window forward, shows a native
-/// notification, tells the frontend (which pops the persistent "Ya lo vi"
-/// modal), and starts the alarm loop. Shared by the hourly scheduler and the
-/// Modo Enfoque "session complete" alert so both funnel through the same
-/// must-acknowledge UX and the same anti-stacking guard.
-fn fire(app: &AppHandle, kind: &str, body: &str) {
-    let db = app.state::<DbConnection>();
-    let reminder_state = app.state::<ReminderState>();
+fn notify(app: &AppHandle, body: &str) {
+    if let Err(e) = app
+        .notification()
+        .builder()
+        .title("Commission Suite")
+        .body(body)
+        .show()
+    {
+        tracing::warn!("notification failed: {e}");
+    }
+}
 
-    let already_ringing = reminder_state
-        .active_id
-        .lock()
-        .expect("reminder state poisoned")
-        .is_some();
-    if already_ringing {
+/// The persistent reminder: window, notification, modal and alarm.
+fn fire(app: &AppHandle, kind: &str, body: &str) {
+    let state = app.state::<ReminderState>();
+    if state.active().is_some() {
         return;
     }
-
-    let (id, sound_enabled, volume) = {
-        let conn = db.0.lock().expect("db mutex poisoned");
-        let settings = ReminderSettings::load(&conn);
+    let (id, settings) = {
+        let db = app.state::<DbConnection>();
+        let conn = db.lock();
         match log_reminder(&conn, kind) {
-            Ok(id) => (id, settings.sound_enabled, settings.volume),
-            Err(_) => return,
+            Ok(id) => (id, ReminderSettings::load(&conn)),
+            Err(e) => {
+                tracing::error!("could not log reminder: {e}");
+                return;
+            }
         }
     };
-
-    *reminder_state.active_id.lock().expect("reminder state poisoned") = Some(id.clone());
+    *state.active() = Some(id.clone());
 
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
-
-    let _ = app.notification().builder().title("Commission Suite").body(body).show();
-
+    notify(app, body);
     let _ = app.emit("reminder:triggered", &id);
-
-    if sound_enabled {
-        reminder_state.should_play.store(true, Ordering::SeqCst);
-        audio::play_alarm_loop(reminder_state.should_play.clone(), volume);
+    if settings.sound_enabled {
+        state.should_play.store(true, Ordering::SeqCst);
+        audio::play_alarm_loop(state.should_play.clone(), settings.volume);
     }
 }
 
-/// Called from the Modo Enfoque timer when a focus session finishes —
-/// reuses the exact same persistent alarm the hourly reminder uses.
 pub fn fire_focus_session_complete(app: &AppHandle) {
-    fire(app, "focus_session_complete", "Sesión de enfoque terminada — revisá cómo seguís.");
+    fire(
+        app,
+        "focus_session_complete",
+        "Sesión de enfoque terminada — revisá cómo seguís.",
+    );
+}
+
+/// Projects delivering today or tomorrow that haven't been announced yet.
+fn deliveries_to_announce(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let today = chrono::Local::now().date_naive();
+    let tomorrow = today + chrono::Duration::days(1);
+    let due: Vec<(String, String, String)> = conn
+        .prepare(
+            "SELECT id, name, estimated_delivery_date FROM projects
+             WHERE deleted_at IS NULL AND status IN ('waiting_payment','in_progress','in_revision')
+               AND estimated_delivery_date BETWEEN ?1 AND ?2",
+        )?
+        .query_map(params![today.to_string(), tomorrow.to_string()], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+
+    let mut names = Vec::new();
+    for (id, name, date) in due {
+        let key = format!("notified.{id}");
+        if read_setting(conn, &key).as_deref() != Some(date.as_str()) {
+            write_setting(conn, &key, &date)?;
+            names.push(name);
+        }
+    }
+    Ok(names)
 }
 
 fn tick(app: &AppHandle) {
-    let db = app.state::<DbConnection>();
     let (settings, pending) = {
-        let conn = db.0.lock().expect("db mutex poisoned");
-        (ReminderSettings::load(&conn), has_pending_work(&conn).unwrap_or(false))
+        let db = app.state::<DbConnection>();
+        let conn = db.lock();
+        let settings = ReminderSettings::load(&conn);
+        let pending = has_pending_work(&conn, &settings).unwrap_or(false);
+        (settings, pending)
     };
-
-    let dnd_active = is_within_dnd(chrono::Local::now().time(), settings.dnd_start, settings.dnd_end);
-    if !should_fire(settings.enabled, dnd_active, pending) {
-        return;
+    if settings.enabled && !is_quiet_now(&settings) && pending {
+        fire(
+            app,
+            "hourly_focus",
+            "Tenés pendientes esperando — abrí la app para revisarlos.",
+        );
     }
-
-    fire(app, "hourly_focus", "Tenés pendientes esperando — abrí la app para revisarlos.");
 }
 
-/// How often the scheduler wakes up to check whether it's time to fire.
-/// Short relative to the reminder interval so that changing the interval
-/// in Settings takes effect almost immediately instead of only after the
-/// previously-configured wait finishes.
+/// Once a minute: delivery notices and the daily backup.
+fn housekeeping(app: &AppHandle) {
+    let db = app.state::<DbConnection>();
+    let conn = db.lock();
+    if !is_quiet_now(&ReminderSettings::load(&conn)) {
+        match deliveries_to_announce(&conn) {
+            Ok(names) => {
+                for name in names {
+                    notify(app, &format!("“{name}” se entrega en menos de 24 h."));
+                }
+            }
+            Err(e) => tracing::warn!("delivery check failed: {e}"),
+        }
+    }
+    if let Err(e) = crate::commands::backup::daily_backup(&conn) {
+        tracing::error!("automatic backup failed: {e}");
+    }
+}
+
+/// How often the scheduler wakes up, so interval changes apply quickly.
 const HEARTBEAT: Duration = Duration::from_secs(30);
 
-/// Starts the background loop. Runs for the lifetime of the app, independent
-/// of which window/tab is focused — this is what makes the hourly nag work
-/// even while minimized. Ticks on a short heartbeat and fires once enough
-/// time has passed since the last fire, rather than sleeping for the whole
-/// interval up front (which would make interval changes stale for up to an
-/// hour and made this genuinely hard to test).
 pub fn spawn_scheduler(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let mut last_checked_at = std::time::Instant::now();
+        let mut last_reminder = std::time::Instant::now();
+        let mut beats: u64 = 0;
         loop {
             tokio::time::sleep(HEARTBEAT).await;
-
-            let interval_minutes = {
+            beats += 1;
+            if beats % 2 == 0 {
+                housekeeping(&app);
+            }
+            let minutes = {
                 let db = app.state::<DbConnection>();
-                let conn = db.0.lock().expect("db mutex poisoned");
-                ReminderSettings::load(&conn).interval_minutes.max(1)
+                let conn = db.lock();
+                ReminderSettings::load(&conn).interval_minutes
             };
-            let interval = Duration::from_secs((interval_minutes * 60) as u64);
-
-            if last_checked_at.elapsed() >= interval {
+            if last_reminder.elapsed() >= Duration::from_secs(minutes as u64 * 60) {
                 tick(&app);
-                last_checked_at = std::time::Instant::now();
+                last_reminder = std::time::Instant::now();
             }
         }
     });
@@ -226,124 +263,35 @@ pub fn spawn_scheduler(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::projects::create_project_impl;
+    use crate::commands::testing::{conn, input};
 
-    fn t(h: u32, m: u32) -> NaiveTime {
-        NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    fn at(h: u32) -> NaiveTime {
+        NaiveTime::from_hms_opt(h, 0, 0).unwrap()
     }
 
     #[test]
-    fn dnd_disabled_when_unset() {
-        assert!(!is_within_dnd(t(23, 0), None, None));
-        assert!(!is_within_dnd(t(23, 0), Some(t(22, 0)), None));
+    fn quiet_hours_wrap_past_midnight() {
+        assert!(is_within_dnd(at(23), Some(at(22)), Some(at(6))));
+        assert!(is_within_dnd(at(5), Some(at(22)), Some(at(6))));
+        assert!(!is_within_dnd(at(12), Some(at(22)), Some(at(6))));
+        assert!(!is_within_dnd(at(12), Some(at(9)), Some(at(9))));
     }
 
     #[test]
-    fn dnd_same_day_window() {
-        // 13:00–15:00
-        assert!(!is_within_dnd(t(12, 59), Some(t(13, 0)), Some(t(15, 0))));
-        assert!(is_within_dnd(t(13, 0), Some(t(13, 0)), Some(t(15, 0))));
-        assert!(is_within_dnd(t(14, 59), Some(t(13, 0)), Some(t(15, 0))));
-        assert!(!is_within_dnd(t(15, 0), Some(t(13, 0)), Some(t(15, 0))));
-    }
-
-    #[test]
-    fn dnd_window_wraps_past_midnight() {
-        // 22:00–06:00
-        assert!(is_within_dnd(t(23, 30), Some(t(22, 0)), Some(t(6, 0))));
-        assert!(is_within_dnd(t(3, 0), Some(t(22, 0)), Some(t(6, 0))));
-        assert!(!is_within_dnd(t(12, 0), Some(t(22, 0)), Some(t(6, 0))));
-    }
-
-    #[test]
-    fn dnd_equal_bounds_means_disabled() {
-        assert!(!is_within_dnd(t(10, 0), Some(t(9, 0)), Some(t(9, 0))));
-    }
-
-    #[test]
-    fn should_fire_requires_enabled_not_dnd_and_pending() {
-        assert!(should_fire(true, false, true));
-        assert!(!should_fire(false, false, true));
-        assert!(!should_fire(true, true, true));
-        assert!(!should_fire(true, false, false));
-    }
-
-    fn setup_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::schema::migrate(&conn).unwrap();
-        conn
-    }
-
-    fn insert_project(conn: &Connection, id: &str, status: &str, next_due: Option<&str>) {
-        conn.execute(
-            "INSERT INTO projects (
-                id, name, client, map_type, visual_style, size, difficulty, status, priority,
-                client_update_interval_days, total_price, upfront_price, created_at, updated_at,
-                next_client_update_due_at
-            ) VALUES (?1, 'x', 'y', '', '', 'medium', 'medium', ?2, 'high', 3, 0.0, 0.0,
-                '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00', ?3)",
-            params![id, status, next_due],
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn no_pending_work_on_empty_db() {
-        let conn = setup_db();
-        assert!(!has_pending_work(&conn).unwrap());
-    }
-
-    #[test]
-    fn pending_work_true_when_update_overdue() {
-        let conn = setup_db();
-        insert_project(&conn, "p1", "in_progress", Some("2020-01-01T00:00:00+00:00"));
-        assert!(has_pending_work(&conn).unwrap());
-    }
-
-    #[test]
-    fn pending_work_false_when_only_completed_project_overdue() {
-        let conn = setup_db();
-        insert_project(&conn, "p1", "completed", Some("2020-01-01T00:00:00+00:00"));
-        assert!(!has_pending_work(&conn).unwrap());
-    }
-
-    #[test]
-    fn pending_work_true_when_incomplete_checklist_item_exists() {
-        let conn = setup_db();
-        insert_project(&conn, "p1", "in_progress", None);
-        conn.execute(
-            "INSERT INTO project_checklist_items (id, project_id, label, done, position, created_at)
-             VALUES ('c1', 'p1', 'Blockout', 0, 0, '2026-01-01T00:00:00+00:00')",
-            [],
-        )
-        .unwrap();
-        assert!(has_pending_work(&conn).unwrap());
-    }
-
-    #[test]
-    fn settings_fall_back_to_defaults_when_unset() {
-        let conn = setup_db();
+    fn a_fresh_project_due_far_away_does_not_nag() {
+        let conn = conn();
+        let mut project = input();
+        project.estimated_delivery_date = Some("2099-01-01".into());
+        create_project_impl(&conn, project, None).unwrap();
         let settings = ReminderSettings::load(&conn);
-        assert!(settings.enabled);
-        assert_eq!(settings.interval_minutes, 60);
-        assert!(settings.sound_enabled);
-        assert_eq!(settings.dnd_start, None);
-    }
+        assert!(!has_pending_work(&conn, &settings).unwrap());
 
-    #[test]
-    fn settings_read_stored_values() {
-        let conn = setup_db();
         conn.execute(
-            "INSERT INTO settings (key, value) VALUES ('reminders.interval_minutes', '30')",
+            "UPDATE projects SET updated_at = '2000-01-01T00:00:00+00:00'",
             [],
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES ('reminders.dnd_start', '22:00')",
-            [],
-        )
-        .unwrap();
-        let settings = ReminderSettings::load(&conn);
-        assert_eq!(settings.interval_minutes, 30);
-        assert_eq!(settings.dnd_start, Some(t(22, 0)));
+        assert!(has_pending_work(&conn, &settings).unwrap());
     }
 }

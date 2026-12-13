@@ -1,58 +1,74 @@
 pub mod models;
 pub mod schema;
 
-use rusqlite::Connection;
-use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use crate::error::{AppError, AppResult};
+use rusqlite::{params, Connection};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use tauri::{AppHandle, Manager};
 
-/// Managed Tauri state wrapping the single SQLite connection.
-/// Shared between frontend-invoked commands and the background reminder
-/// scheduler (Fase 6), which is why access goes through a `Mutex` rather
-/// than tauri-plugin-sql's own pool.
+/// Managed Tauri state wrapping the single SQLite connection, shared between
+/// commands and the background scheduler.
 pub struct DbConnection(pub Mutex<Connection>);
 
-pub fn open_and_migrate() -> rusqlite::Result<Connection> {
-    let conn = Connection::open(db_path())?;
+impl DbConnection {
+    /// A panic while holding the lock leaves SQLite itself consistent (open
+    /// transactions roll back on drop), so a poisoned mutex is still usable.
+    pub fn lock(&self) -> MutexGuard<'_, Connection> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// WAL lets the MCP server read and write while the app is open; the busy
+/// timeout makes the second writer wait instead of failing.
+pub fn configure(conn: &Connection) -> rusqlite::Result<()> {
+    conn.busy_timeout(std::time::Duration::from_millis(5000))?;
+    conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;")
+}
+
+pub fn open_and_migrate() -> AppResult<Connection> {
+    let path = db_path();
+    let existed = path.exists();
+    let conn = Connection::open(&path)?;
+    configure(&conn)?;
+    if existed {
+        snapshot_before_migration(&conn)?;
+    }
     schema::migrate(&conn)?;
     Ok(conn)
 }
 
-/// `total_price * 50%`, rounded to cents.
-pub fn compute_upfront_price(total_price: f64) -> f64 {
-    (total_price * 0.5 * 100.0).round() / 100.0
+/// Migrations rewrite real data, so keep a copy of the database first.
+fn snapshot_before_migration(conn: &Connection) -> AppResult<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version == 0 || version >= schema::SCHEMA_VERSION {
+        return Ok(());
+    }
+    std::fs::create_dir_all(backups_dir())?;
+    let target = backups_dir().join(format!(
+        "pre-migration-v{version}-{}.db",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    ));
+    conn.execute("VACUUM INTO ?1", params![target.to_string_lossy()])?;
+    Ok(())
 }
 
-/// `last_client_update_at + interval_days`, in RFC3339. `None` when there is
-/// no update yet to count from (freshly created project).
-pub fn compute_next_client_update_due_at(
-    last_client_update_at: Option<&str>,
-    interval_days: i64,
-) -> Option<String> {
-    let last = last_client_update_at?;
-    let last_dt = chrono::DateTime::parse_from_rfc3339(last).ok()?;
-    Some((last_dt + chrono::Duration::days(interval_days)).to_rfc3339())
-}
-
-/// Root storage directory: Tauri's per-app data dir (%APPDATA%/<identifier>
-/// on Windows). Resolved once at startup via `init_app_root` and cached here
-/// so free functions like `projects_dir()` don't need an `AppHandle` — the
-/// asset protocol scope in tauri.conf.json ($APPDATA/**) relies on this being
-/// the same directory Tauri itself resolves for `$APPDATA`.
 static APP_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
-pub fn init_app_root(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let dir = app.path().app_data_dir()?;
+/// Root storage directory: Tauri's per-app data dir. The asset protocol scope
+/// in tauri.conf.json (`$APPDATA/**`) relies on this being the same directory.
+pub fn init_app_root(app: &AppHandle) -> AppResult<()> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Validation(e.to_string()))?;
     let _ = APP_ROOT.set(dir);
     Ok(())
 }
 
-// Test-only seam: real usage always goes through `init_app_root` with a
-// live `AppHandle`, but command tests need a filesystem sandbox instead.
-// A thread-local (rather than reusing the process-global `APP_ROOT`) so
-// each `#[test]` — cargo runs each on its own thread — gets a truly
-// isolated root instead of racing every other test for who sets the
-// once-only global first.
+// Test-only seam: command tests need their own filesystem sandbox. A
+// thread-local so parallel tests don't race over one global.
 #[cfg(test)]
 thread_local! {
     static TEST_APP_ROOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
@@ -70,10 +86,7 @@ pub fn app_root_dir() -> PathBuf {
             return dir;
         }
     }
-    APP_ROOT
-        .get()
-        .expect("init_app_root must run before app_root_dir is used")
-        .clone()
+    APP_ROOT.get().cloned().unwrap_or_else(|| PathBuf::from("."))
 }
 
 pub fn db_path() -> PathBuf {
@@ -92,12 +105,66 @@ pub fn logs_dir() -> PathBuf {
     app_root_dir().join("logs")
 }
 
-pub fn init_app_data_dirs(_app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    std::fs::create_dir_all(app_root_dir())?;
-    std::fs::create_dir_all(projects_dir())?;
-    std::fs::create_dir_all(backups_dir())?;
-    std::fs::create_dir_all(logs_dir())?;
+pub fn init_app_data_dirs() -> std::io::Result<()> {
+    for dir in [app_root_dir(), projects_dir(), backups_dir(), logs_dir()] {
+        std::fs::create_dir_all(dir)?;
+    }
     Ok(())
+}
+
+/// Stored file paths are relative to the data dir (`projects/<id>/...`) so a
+/// backup restored on another PC still finds them. Older rows are absolute.
+pub fn to_relative(path: &str) -> String {
+    let normalized = path.replace('\\', "/");
+    match normalized.rfind("projects/") {
+        Some(i) => normalized[i..].to_string(),
+        None => normalized,
+    }
+}
+
+pub fn to_absolute(path: &str) -> String {
+    if Path::new(path).is_absolute() {
+        return path.to_string();
+    }
+    path.split('/')
+        .fold(app_root_dir(), |acc, part| acc.join(part))
+        .to_string_lossy()
+        .into_owned()
+}
+
+pub fn now() -> String {
+    chrono::Utc::now().to_rfc3339()
+}
+
+pub fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+pub fn read_setting(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT value FROM settings WHERE key = ?1",
+        params![key],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+pub fn write_setting(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+/// `last_client_update_at + interval_days`, in RFC3339.
+pub fn compute_next_client_update_due_at(
+    last_client_update_at: Option<&str>,
+    interval_days: i64,
+) -> Option<String> {
+    let last = chrono::DateTime::parse_from_rfc3339(last_client_update_at?).ok()?;
+    Some((last + chrono::Duration::days(interval_days)).to_rfc3339())
 }
 
 #[cfg(test)]
@@ -105,77 +172,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn upfront_price_is_half_the_total_rounded_to_cents() {
-        assert_eq!(compute_upfront_price(1000.0), 500.0);
-        assert_eq!(compute_upfront_price(99.99), 50.0);
-        assert_eq!(compute_upfront_price(0.0), 0.0);
-    }
-
-    #[test]
-    fn next_due_date_is_none_without_a_prior_update() {
-        assert_eq!(compute_next_client_update_due_at(None, 3), None);
-    }
-
-    #[test]
     fn next_due_date_adds_interval_days_to_last_update() {
-        let last = "2026-01-01T00:00:00+00:00";
-        let due = compute_next_client_update_due_at(Some(last), 3).unwrap();
+        assert_eq!(compute_next_client_update_due_at(None, 3), None);
+        let due = compute_next_client_update_due_at(Some("2026-01-01T00:00:00+00:00"), 3).unwrap();
         assert_eq!(due, "2026-01-04T00:00:00+00:00");
     }
 
     #[test]
-    fn schema_migrates_and_enforces_cascade_delete() {
-        let conn = Connection::open_in_memory().unwrap();
-        schema::migrate(&conn).unwrap();
-
-        conn.execute(
-            "INSERT INTO projects (
-                id, name, client, map_type, visual_style, size, difficulty, status, priority,
-                client_update_interval_days, total_price, upfront_price, created_at, updated_at
-            ) VALUES (
-                'p1', 'Isla Volcanica', 'ClienteX', 'Roblox map', 'low-poly', 'medium', 'medium',
-                'in_progress', 'high', 3, 1000.0, 500.0, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00'
-            )",
-            [],
-        )
-        .unwrap();
-
-        conn.execute(
-            "INSERT INTO project_references (id, project_id, file_path, file_type, added_at, source)
-             VALUES ('r1', 'p1', 'C:/refs/a.png', 'image/png', '2026-01-01T00:00:00+00:00', 'upload')",
-            [],
-        )
-        .unwrap();
-
-        let ref_count_before: i64 = conn
-            .query_row("SELECT COUNT(*) FROM project_references", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(ref_count_before, 1);
-
-        conn.execute("DELETE FROM projects WHERE id = 'p1'", []).unwrap();
-
-        let ref_count_after: i64 = conn
-            .query_row("SELECT COUNT(*) FROM project_references", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(ref_count_after, 0);
-    }
-
-    #[test]
-    fn schema_rejects_invalid_status() {
-        let conn = Connection::open_in_memory().unwrap();
-        schema::migrate(&conn).unwrap();
-
-        let result = conn.execute(
-            "INSERT INTO projects (
-                id, name, client, map_type, visual_style, size, difficulty, status, priority,
-                client_update_interval_days, total_price, upfront_price, created_at, updated_at
-            ) VALUES (
-                'p1', 'x', 'y', '', '', 'medium', 'medium',
-                'not_a_real_status', 'high', 3, 0.0, 0.0, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00'
-            )",
-            [],
+    fn absolute_reference_paths_become_relative() {
+        assert_eq!(
+            to_relative(r"C:\Users\x\AppData\Roaming\app\projects\p1\references\a.png"),
+            "projects/p1/references/a.png"
         );
-
-        assert!(result.is_err());
     }
 }

@@ -1,139 +1,202 @@
+//! Types crossing the Rust/TypeScript boundary. `cargo test` regenerates the
+//! TypeScript definitions in `src/lib/bindings`.
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Project {
-    pub id: String,
-    pub name: String,
-    pub client: String,
-    pub map_type: String,
-    pub visual_style: String,
-    pub size: String,
-    pub difficulty: String,
-    pub status: String,
-    pub priority: String,
-    pub client_update_interval_days: i64,
-    pub total_price: f64,
-    pub upfront_price: f64,
-    pub estimated_delivery_date: Option<String>,
-    pub short_description: Option<String>,
-    pub client_contact: Option<String>,
-    pub created_at: String,
-    pub updated_at: String,
-    pub completed_at: Option<String>,
-    pub last_client_update_at: Option<String>,
-    pub next_client_update_due_at: Option<String>,
+macro_rules! model {
+    ($(#[$meta:meta])* struct $name:ident { $($field:ident : $ty:ty,)* }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Serialize, Deserialize, TS)]
+        #[serde(rename_all = "camelCase")]
+        #[ts(export)]
+        pub struct $name { $(pub $field: $ty,)* }
+    };
 }
 
-/// Fields the user actually fills in on the create/edit form.
-/// `upfront_price`, timestamps and the due-date are always derived server-side.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectInput {
-    pub name: String,
-    pub client: String,
-    pub map_type: String,
-    pub visual_style: String,
-    pub size: String,
-    pub difficulty: String,
-    pub status: String,
-    pub priority: String,
-    pub client_update_interval_days: i64,
-    pub total_price: f64,
-    pub estimated_delivery_date: Option<String>,
-    pub short_description: Option<String>,
-    pub client_contact: Option<String>,
-}
+model!(struct Project {
+    id: String,
+    name: String,
+    client: String,
+    map_type: String,
+    visual_style: String,
+    size: String,
+    difficulty: String,
+    status: String,
+    priority: String,
+    client_update_interval_days: i64,
+    total_price: f64,
+    upfront_price: f64,
+    upfront_percent: f64,
+    currency: String,
+    exchange_rate: f64,
+    estimated_delivery_date: Option<String>,
+    short_description: Option<String>,
+    client_contact: Option<String>,
+    created_at: String,
+    updated_at: String,
+    completed_at: Option<String>,
+    deleted_at: Option<String>,
+    last_client_update_at: Option<String>,
+    next_client_update_due_at: Option<String>,
+    paid_amount: f64,
+    steps_total: i64,
+    steps_done: i64,
+    tags: Vec<String>,
+});
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectReference {
-    pub id: String,
-    pub project_id: String,
-    pub file_path: String,
-    pub file_type: String,
-    pub added_at: String,
-    pub source: String,
-}
+model!(
+    /// Fields filled in on the create/edit form; the rest is derived.
+    struct ProjectInput {
+        name: String,
+        client: String,
+        map_type: String,
+        visual_style: String,
+        size: String,
+        difficulty: String,
+        status: String,
+        priority: String,
+        client_update_interval_days: i64,
+        total_price: f64,
+        upfront_percent: f64,
+        currency: String,
+        exchange_rate: f64,
+        estimated_delivery_date: Option<String>,
+        short_description: Option<String>,
+        client_contact: Option<String>,
+    }
+);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectStatusHistoryEntry {
-    pub id: String,
-    pub project_id: String,
-    pub status: String,
-    pub changed_at: String,
-}
+model!(struct ProjectReference {
+    id: String,
+    project_id: String,
+    file_path: String,
+    file_type: String,
+    added_at: String,
+    source: String,
+});
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChecklistItem {
-    pub id: String,
-    pub project_id: String,
-    pub label: String,
-    pub done: bool,
-    pub position: i64,
-    pub created_at: String,
-    pub completed_at: Option<String>,
-    pub description: Option<String>,
-    pub due_date: Option<String>,
-    pub estimate_hours: Option<f64>,
-}
+model!(struct ChecklistItem {
+    id: String,
+    project_id: String,
+    parent_id: Option<String>,
+    label: String,
+    done: bool,
+    position: i64,
+    created_at: String,
+    completed_at: Option<String>,
+    description: Option<String>,
+    due_date: Option<String>,
+    estimate_hours: Option<f64>,
+});
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuickCapture {
-    pub id: String,
-    pub text: String,
-    pub created_at: String,
-    pub project_id: Option<String>,
-    pub resolved_at: Option<String>,
-}
+model!(struct QuickCapture {
+    id: String,
+    text: String,
+    created_at: String,
+    project_id: Option<String>,
+    resolved_at: Option<String>,
+});
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReminderLogEntry {
-    pub id: String,
-    pub project_id: Option<String>,
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub triggered_at: String,
-    pub acknowledged_at: Option<String>,
-}
+model!(struct Payment {
+    id: String,
+    project_id: String,
+    amount: f64,
+    currency: String,
+    paid_at: String,
+    method: String,
+    note: String,
+});
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MonthlyRevenue {
-    pub month: String,
-    pub amount: f64,
-}
+model!(struct PaymentInput {
+    project_id: String,
+    amount: f64,
+    paid_at: String,
+    method: String,
+    note: String,
+});
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DistributionBucket {
-    pub key: String,
-    pub count: i64,
-}
+model!(struct ChecklistTemplate {
+    id: String,
+    name: String,
+    items: Vec<String>,
+});
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectDistribution {
-    pub by_status: Vec<DistributionBucket>,
-    pub by_size: Vec<DistributionBucket>,
-    pub by_difficulty: Vec<DistributionBucket>,
-}
+model!(struct TimeEntry {
+    id: String,
+    project_id: String,
+    step_id: Option<String>,
+    seconds: i64,
+    started_at: String,
+});
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeliveryTimeStats {
-    pub avg_estimated_days: Option<f64>,
-    pub avg_actual_days: Option<f64>,
-    pub sample_size: i64,
-}
+model!(struct Client {
+    id: String,
+    name: String,
+    contact: String,
+    notes: String,
+    project_count: i64,
+    billed: f64,
+});
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientRevenue {
-    pub client: String,
-    pub amount: f64,
-}
+model!(struct Activity {
+    id: String,
+    kind: String,
+    at: String,
+    detail: String,
+    amount: Option<f64>,
+});
+
+model!(struct SearchResult {
+    project_id: String,
+    title: String,
+    subtitle: String,
+    matched: String,
+});
+
+model!(struct MonthlyRevenue {
+    month: String,
+    billed: f64,
+    collected: f64,
+});
+
+model!(struct DistributionBucket {
+    key: String,
+    count: i64,
+});
+
+model!(struct ClientRevenue {
+    client: String,
+    amount: f64,
+});
+
+model!(struct Analytics {
+    billed: f64,
+    collected: f64,
+    average_ticket: f64,
+    hourly_rate: Option<f64>,
+    revenue_by_month: Vec<MonthlyRevenue>,
+    by_status: Vec<DistributionBucket>,
+    by_size: Vec<DistributionBucket>,
+    by_difficulty: Vec<DistributionBucket>,
+    revenue_by_client: Vec<ClientRevenue>,
+    avg_estimated_days: Option<f64>,
+    avg_actual_days: Option<f64>,
+    delivery_sample: i64,
+});
+
+model!(struct MoneySummary {
+    collected_this_month: f64,
+    pending: f64,
+});
+
+model!(struct BackupPreview {
+    exported_at: String,
+    projects: i64,
+});
+
+model!(struct AppInfo {
+    version: String,
+    shortcut: String,
+    shortcut_error: Option<String>,
+    autostart: bool,
+});

@@ -1,5 +1,6 @@
 use crate::db::models::QuickCapture;
-use crate::db::DbConnection;
+use crate::db::{new_id, now, DbConnection};
+use crate::error::{AppError, AppResult};
 use rusqlite::{params, Connection, Row};
 use tauri::State;
 
@@ -13,63 +14,61 @@ fn row_to_capture(row: &Row) -> rusqlite::Result<QuickCapture> {
     })
 }
 
-fn add_quick_capture_impl(conn: &Connection, text: &str) -> rusqlite::Result<QuickCapture> {
-    let id = uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().to_rfc3339();
+fn get_capture(conn: &Connection, id: &str) -> AppResult<QuickCapture> {
+    Ok(conn.query_row(
+        "SELECT * FROM quick_captures WHERE id = ?1",
+        params![id],
+        row_to_capture,
+    )?)
+}
+
+fn add_impl(conn: &Connection, text: &str) -> AppResult<QuickCapture> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AppError::Validation("La nota está vacía.".into()));
+    }
+    let id = new_id();
     conn.execute(
-        "INSERT INTO quick_captures (id, text, created_at, project_id, resolved_at)
-         VALUES (?1, ?2, ?3, NULL, NULL)",
-        params![id, text, now],
+        "INSERT INTO quick_captures (id, text, created_at) VALUES (?1, ?2, ?3)",
+        params![id, text, now()],
     )?;
-    conn.query_row("SELECT * FROM quick_captures WHERE id = ?1", params![id], row_to_capture)
+    get_capture(conn, &id)
 }
 
-fn list_quick_captures_impl(conn: &Connection, include_resolved: bool) -> rusqlite::Result<Vec<QuickCapture>> {
-    let sql = if include_resolved {
-        "SELECT * FROM quick_captures ORDER BY created_at DESC"
-    } else {
-        "SELECT * FROM quick_captures WHERE resolved_at IS NULL ORDER BY created_at DESC"
-    };
-    let mut stmt = conn.prepare(sql)?;
-    let rows = stmt.query_map([], row_to_capture)?;
-    rows.collect()
-}
-
-fn classify_quick_capture_impl(
+/// Files a note under a project. With `as_step` the note becomes a checklist
+/// step in the same transaction, so it can never be resolved into nothing.
+fn classify_impl(
     conn: &Connection,
     id: &str,
     project_id: &str,
-) -> rusqlite::Result<QuickCapture> {
-    let now = chrono::Utc::now().to_rfc3339();
-    conn.execute(
+    as_step: bool,
+) -> AppResult<QuickCapture> {
+    let capture = get_capture(conn, id)?;
+    let tx = conn.unchecked_transaction()?;
+    if as_step {
+        crate::commands::checklist::add_impl(&tx, project_id, &capture.text, None)?;
+    }
+    tx.execute(
         "UPDATE quick_captures SET project_id = ?1, resolved_at = ?2 WHERE id = ?3",
-        params![project_id, now, id],
+        params![project_id, now(), id],
     )?;
-    conn.query_row("SELECT * FROM quick_captures WHERE id = ?1", params![id], row_to_capture)
-}
-
-fn dismiss_quick_capture_impl(conn: &Connection, id: &str) -> rusqlite::Result<QuickCapture> {
-    let now = chrono::Utc::now().to_rfc3339();
-    conn.execute(
-        "UPDATE quick_captures SET resolved_at = ?1 WHERE id = ?2",
-        params![now, id],
-    )?;
-    conn.query_row("SELECT * FROM quick_captures WHERE id = ?1", params![id], row_to_capture)
+    tx.commit()?;
+    get_capture(conn, id)
 }
 
 #[tauri::command]
-pub fn add_quick_capture(db: State<DbConnection>, text: String) -> Result<QuickCapture, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    add_quick_capture_impl(&conn, &text).map_err(|e| e.to_string())
+pub fn add_quick_capture(db: State<DbConnection>, text: String) -> AppResult<QuickCapture> {
+    add_impl(&db.lock(), &text)
 }
 
 #[tauri::command]
-pub fn list_quick_captures(
-    db: State<DbConnection>,
-    include_resolved: Option<bool>,
-) -> Result<Vec<QuickCapture>, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    list_quick_captures_impl(&conn, include_resolved.unwrap_or(false)).map_err(|e| e.to_string())
+pub fn list_quick_captures(db: State<DbConnection>) -> AppResult<Vec<QuickCapture>> {
+    let conn = db.lock();
+    let mut stmt = conn.prepare(
+        "SELECT * FROM quick_captures WHERE resolved_at IS NULL ORDER BY created_at DESC",
+    )?;
+    let rows = stmt.query_map([], row_to_capture)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 #[tauri::command]
@@ -77,66 +76,39 @@ pub fn classify_quick_capture(
     db: State<DbConnection>,
     id: String,
     project_id: String,
-) -> Result<QuickCapture, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    classify_quick_capture_impl(&conn, &id, &project_id).map_err(|e| e.to_string())
+    as_step: bool,
+) -> AppResult<QuickCapture> {
+    classify_impl(&db.lock(), &id, &project_id, as_step)
 }
 
+/// Sets or clears `resolved_at`: dismiss and its undo.
 #[tauri::command]
-pub fn dismiss_quick_capture(db: State<DbConnection>, id: String) -> Result<QuickCapture, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    dismiss_quick_capture_impl(&conn, &id).map_err(|e| e.to_string())
+pub fn set_quick_capture_dismissed(
+    db: State<DbConnection>,
+    id: String,
+    dismissed: bool,
+) -> AppResult<()> {
+    db.lock().execute(
+        "UPDATE quick_captures SET resolved_at = ?1 WHERE id = ?2",
+        params![dismissed.then(now), id],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::schema;
-
-    fn setup() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        schema::migrate(&conn).unwrap();
-        conn
-    }
+    use crate::commands::testing::{conn, input};
 
     #[test]
-    fn add_then_list_returns_unresolved_only_by_default() {
-        let conn = setup();
-        add_quick_capture_impl(&conn, "idea suelta").unwrap();
-        let list = list_quick_captures_impl(&conn, false).unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].text, "idea suelta");
-        assert!(list[0].resolved_at.is_none());
-    }
-
-    #[test]
-    fn classify_links_to_a_project_and_resolves_it() {
-        let conn = setup();
-        conn.execute(
-            "INSERT INTO projects (
-                id, name, client, map_type, visual_style, size, difficulty, status, priority,
-                client_update_interval_days, total_price, upfront_price, created_at, updated_at
-            ) VALUES ('p1', 'x', 'y', '', '', 'medium', 'medium', 'in_progress', 'high', 3, 0.0, 0.0,
-                '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')",
-            [],
-        )
-        .unwrap();
-        let capture = add_quick_capture_impl(&conn, "textura rara en el árbol").unwrap();
-
-        let classified = classify_quick_capture_impl(&conn, &capture.id, "p1").unwrap();
-        assert_eq!(classified.project_id.as_deref(), Some("p1"));
-        assert!(classified.resolved_at.is_some());
-
-        assert_eq!(list_quick_captures_impl(&conn, false).unwrap().len(), 0);
-        assert_eq!(list_quick_captures_impl(&conn, true).unwrap().len(), 1);
-    }
-
-    #[test]
-    fn dismiss_resolves_without_linking_a_project() {
-        let conn = setup();
-        let capture = add_quick_capture_impl(&conn, "nah, no importa").unwrap();
-        let dismissed = dismiss_quick_capture_impl(&conn, &capture.id).unwrap();
-        assert!(dismissed.project_id.is_none());
-        assert!(dismissed.resolved_at.is_some());
+    fn classifying_creates_the_step_or_nothing() {
+        let conn = conn();
+        let p = crate::commands::projects::create_project_impl(&conn, input(), None).unwrap();
+        let note = add_impl(&conn, "mandar render").unwrap();
+        assert!(classify_impl(&conn, &note.id, "missing", true).is_err());
+        assert!(get_capture(&conn, &note.id).unwrap().resolved_at.is_none());
+        classify_impl(&conn, &note.id, &p.id, true).unwrap();
+        let steps = crate::commands::checklist::list_impl(&conn, &p.id).unwrap();
+        assert!(steps.iter().any(|s| s.label == "mandar render"));
     }
 }

@@ -3,17 +3,5 @@
   "identifier": "default",
   "description": "Capability for the main window",
   "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "opener:default",
-    "notification:default",
-    "autostart:default",
-    "dialog:default",
-    "fs:default",
-    "fs:allow-read-file",
-    "fs:allow-write-file",
-    "global-shortcut:default",
-    "global-shortcut:allow-register",
-    "global-shortcut:allow-unregister"
-  ]
+  "permissions": ["core:default", "dialog:default"]
 }
