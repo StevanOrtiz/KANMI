@@ -231,18 +231,33 @@ fn create_v5(conn: &Connection) -> rusqlite::Result<()> {
         ("Modelado 3D", rules().default_checklist.clone()),
         (
             "Ilustración",
-            ["Boceto", "Línea", "Color base", "Sombras y luces", "Detalles", "Entrega"]
-                .map(String::from)
-                .to_vec(),
+            [
+                "Boceto",
+                "Línea",
+                "Color base",
+                "Sombras y luces",
+                "Detalles",
+                "Entrega",
+            ]
+            .map(String::from)
+            .to_vec(),
         ),
         (
             "Animación",
-            ["Storyboard", "Blocking", "Spline", "Pulido", "Render", "Entrega"]
-                .map(String::from)
-                .to_vec(),
+            [
+                "Storyboard",
+                "Blocking",
+                "Spline",
+                "Pulido",
+                "Render",
+                "Entrega",
+            ]
+            .map(String::from)
+            .to_vec(),
         ),
     ];
-    let count: i64 = conn.query_row("SELECT COUNT(*) FROM checklist_templates", [], |r| r.get(0))?;
+    let count: i64 =
+        conn.query_row("SELECT COUNT(*) FROM checklist_templates", [], |r| r.get(0))?;
     if count == 0 {
         for (name, items) in templates {
             let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());

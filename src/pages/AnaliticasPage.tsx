@@ -1,229 +1,230 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
+  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Card } from "@/components/Card";
-import { TextInput, Label } from "@/components/Field";
+import { Button } from "@/components/ui/Button";
+import { Card, CardTitle, EmptyState, KpiCard } from "@/components/ui/Card";
+import { Segmented, TextInput } from "@/components/ui/Field";
 import { api } from "@/lib/api";
-import { SIZE_LABELS, STATUS_LABELS } from "@/lib/constants";
-import type {
-  ClientRevenue,
-  DeliveryTimeStats,
-  MonthlyRevenue,
-  ProjectDistribution,
-  ProjectStatus,
-} from "@/lib/types";
+import { DIFFICULTY_LABELS, SIZE_LABELS, STATUS_LABELS } from "@/lib/constants";
+import { toDateString } from "@/lib/dates";
+import { isTauri } from "@/lib/platform";
+import { presetRange, type Preset } from "@/lib/ranges";
+import { useAsync } from "@/lib/useAsync";
+import { useMoney } from "@/stores/prefsStore";
+import { useProjectsStore } from "@/stores/projectsStore";
+import { toast } from "@/stores/toastStore";
+import type { Analytics } from "@/lib/types";
 
-const money = new Intl.NumberFormat("es-MX", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-const COLORS = ["#7c5cff", "#9179ff", "#22c55e", "#f59e0b", "#3f4247", "#a8abb1"];
+const PRESETS: { value: Preset; label: string }[] = [
+  { value: "month", label: "Este mes" },
+  { value: "quarter", label: "Últimos 3 meses" },
+  { value: "year", label: "Año" },
+  { value: "custom", label: "Personalizado" },
+];
 
-function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
+const axis = { tick: { fill: "var(--muted)", fontSize: 12 }, axisLine: false, tickLine: false };
+const tooltip = {
+  contentStyle: {
+    background: "var(--surface-0)",
+    border: "1px solid var(--line)",
+    borderRadius: 8,
+  },
+  labelStyle: { color: "var(--text)" },
+};
+
+function Distribution({
+  title,
+  buckets,
+  labels,
+}: {
+  title: string;
+  buckets: Analytics["byStatus"];
+  labels: Record<string, string>;
+}) {
+  const max = Math.max(1, ...buckets.map((b) => b.count));
   return (
     <Card>
-      <h3 className="mb-3 text-sm font-semibold text-text-primary">{title}</h3>
-      {children}
+      <CardTitle>{title}</CardTitle>
+      {buckets.length === 0 ? (
+        <EmptyState title="Sin datos en este rango." />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {buckets.map((b) => (
+            <li key={b.key} className="text-xs">
+              <div className="mb-1 flex justify-between">
+                <span className="text-text-secondary">{labels[b.key] ?? b.key}</span>
+                <span className="font-medium">{b.count}</span>
+              </div>
+              <div className="h-1 rounded-full bg-bg-3">
+                <div
+                  className="h-full rounded-full bg-accent"
+                  style={{ width: `${(b.count / max) * 100}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }
 
-function EmptyState() {
-  return <p className="py-12 text-center text-sm text-text-muted">Sin datos en este rango.</p>;
-}
+export default function AnaliticasPage() {
+  const version = useProjectsStore((s) => s.version);
+  const [preset, setPreset] = useState<Preset>("year");
+  const [custom, setCustom] = useState({ from: "", to: "" });
+  const money = useMoney();
+  const { from, to } =
+    preset === "custom"
+      ? { from: custom.from || null, to: custom.to || null }
+      : presetRange(preset);
+  const { data, error, loading, retry } = useAsync(
+    () => api.stats.analytics(from, to),
+    [from, to, version],
+  );
 
-export function AnaliticasPage() {
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  const [revenue, setRevenue] = useState<MonthlyRevenue[]>([]);
-  const [distribution, setDistribution] = useState<ProjectDistribution | null>(null);
-  const [delivery, setDelivery] = useState<DeliveryTimeStats | null>(null);
-  const [clients, setClients] = useState<ClientRevenue[]>([]);
-
-  useEffect(() => {
-    const fromArg = from || null;
-    const toArg = to || null;
-    setLoading(true);
-    Promise.all([
-      api.analytics.revenueByMonth(fromArg, toArg),
-      api.analytics.projectDistribution(fromArg, toArg),
-      api.analytics.deliveryTimeStats(fromArg, toArg),
-      api.analytics.revenueByClient(fromArg, toArg),
-    ]).then(([revenue, distribution, delivery, clients]) => {
-      setRevenue(revenue);
-      setDistribution(distribution);
-      setDelivery(delivery);
-      setClients(clients);
-      setLoading(false);
+  async function exportCsv() {
+    const path = await save({
+      defaultPath: `proyectos-${toDateString(new Date())}.csv`,
+      filters: [{ name: "CSV", extensions: ["csv"] }],
     });
-  }, [from, to]);
-
-  const totalRevenue = revenue.reduce((sum, r) => sum + r.amount, 0);
+    if (!path) return;
+    await api.stats.exportCsv(path, from, to, false);
+    toast.success("CSV guardado");
+  }
 
   return (
-    <div className="flex h-full flex-col gap-4 p-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <h2 className="text-lg font-semibold text-text-primary">Analíticas</h2>
-        <div className="flex items-end gap-3">
-          <div>
-            <Label>Desde</Label>
-            <TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />
-          </div>
-          <div>
-            <Label>Hasta</Label>
-            <TextInput type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
-          </div>
+    <div className="flex flex-col gap-4 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">Analíticas</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented value={preset} options={PRESETS} onChange={setPreset} />
+          {preset === "custom" && (
+            <>
+              <TextInput
+                type="date"
+                aria-label="Desde"
+                value={custom.from}
+                onChange={(e) => setCustom({ ...custom, from: e.target.value })}
+                className="w-36"
+              />
+              <TextInput
+                type="date"
+                aria-label="Hasta"
+                value={custom.to}
+                onChange={(e) => setCustom({ ...custom, to: e.target.value })}
+                className="w-36"
+              />
+            </>
+          )}
+          {isTauri && (
+            <Button onClick={() => void exportCsv().catch(() => {})}>Exportar CSV</Button>
+          )}
         </div>
       </div>
 
-      {loading ? (
-        <p className="text-sm text-text-muted">Cargando...</p>
+      {error ? (
+        <EmptyState title={error} action={<Button onClick={retry}>Reintentar</Button>} />
+      ) : !data ? (
+        <p className="text-sm text-text-muted">{loading ? "Cargando..." : ""}</p>
       ) : (
-        <div className="grid grid-cols-2 gap-4">
-          <ChartCard title={`Ingresos por mes — total ${money.format(totalRevenue)}`}>
-            {revenue.length === 0 ? (
-              <EmptyState />
+        <>
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <KpiCard label="Cobrado" value={money(data.collected)} tone="success" />
+            <KpiCard label="Facturado" value={money(data.billed)} />
+            <KpiCard label="Ticket promedio" value={money(data.averageTicket)} />
+            <KpiCard
+              label="Tarifa por hora"
+              value={data.hourlyRate === null ? "—" : money(data.hourlyRate)}
+              hint={data.hourlyRate === null ? "Registrá tiempo en Enfoque" : undefined}
+            />
+          </div>
+
+          <Card>
+            <CardTitle>Facturado y cobrado por mes</CardTitle>
+            {data.revenueByMonth.length === 0 ? (
+              <EmptyState title="Sin datos en este rango." />
             ) : (
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={revenue}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#2a2c30" vertical={false} />
-                  <XAxis dataKey="month" tick={{ fill: "#a8abb1", fontSize: 12 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fill: "#a8abb1", fontSize: 12 }} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    formatter={(value) => money.format(Number(value))}
-                    contentStyle={{ background: "#1a1b1e", border: "1px solid #2a2c30", borderRadius: 8 }}
-                    labelStyle={{ color: "#f5f5f5" }}
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={data.revenueByMonth}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
+                  <XAxis dataKey="month" {...axis} />
+                  <YAxis {...axis} />
+                  <Tooltip {...tooltip} formatter={(v) => money(Number(v))} />
+                  <Legend />
+                  <Bar
+                    dataKey="billed"
+                    name="Facturado"
+                    fill="var(--accent)"
+                    radius={[4, 4, 0, 0]}
                   />
-                  <Bar dataKey="amount" fill="#7c5cff" radius={[4, 4, 0, 0]} />
+                  <Bar
+                    dataKey="collected"
+                    name="Cobrado"
+                    fill="var(--success)"
+                    radius={[4, 4, 0, 0]}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             )}
-          </ChartCard>
+          </Card>
 
-          <ChartCard title="Ingresos por cliente (top 10)">
-            {clients.length === 0 ? (
-              <EmptyState />
-            ) : (
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={clients} layout="vertical" margin={{ left: 24 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#2a2c30" horizontal={false} />
-                  <XAxis type="number" tick={{ fill: "#a8abb1", fontSize: 12 }} axisLine={false} tickLine={false} />
-                  <YAxis
-                    type="category"
-                    dataKey="client"
-                    tick={{ fill: "#a8abb1", fontSize: 12 }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={80}
-                  />
-                  <Tooltip
-                    formatter={(value) => money.format(Number(value))}
-                    contentStyle={{ background: "#1a1b1e", border: "1px solid #2a2c30", borderRadius: 8 }}
-                    labelStyle={{ color: "#f5f5f5" }}
-                  />
-                  <Bar dataKey="amount" fill="#9179ff" radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </ChartCard>
-
-          <ChartCard title="Distribución por estado">
-            {!distribution || distribution.byStatus.length === 0 ? (
-              <EmptyState />
-            ) : (
-              <ResponsiveContainer width="100%" height={220}>
-                <PieChart>
-                  <Pie
-                    data={distribution.byStatus}
-                    dataKey="count"
-                    nameKey="key"
-                    innerRadius={50}
-                    outerRadius={80}
-                    paddingAngle={2}
-                  >
-                    {distribution.byStatus.map((entry, i) => (
-                      <Cell key={entry.key} fill={COLORS[i % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value, _name, item) => [
-                      value,
-                      STATUS_LABELS[item.payload.key as ProjectStatus] ?? item.payload.key,
-                    ]}
-                    contentStyle={{ background: "#1a1b1e", border: "1px solid #2a2c30", borderRadius: 8 }}
-                    labelStyle={{ color: "#f5f5f5" }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-          </ChartCard>
-
-          <ChartCard title="Distribución por tamaño y dificultad">
-            {!distribution || (distribution.bySize.length === 0 && distribution.byDifficulty.length === 0) ? (
-              <EmptyState />
-            ) : (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <p className="mb-2 text-xs text-text-muted">Tamaño</p>
-                  {distribution.bySize.map((b) => (
-                    <div key={b.key} className="mb-1.5 flex items-center justify-between text-xs">
-                      <span className="text-text-secondary">
-                        {SIZE_LABELS[b.key as keyof typeof SIZE_LABELS] ?? b.key}
-                      </span>
-                      <span className="font-medium text-text-primary">{b.count}</span>
-                    </div>
-                  ))}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardTitle>Facturado por cliente (top 10)</CardTitle>
+              {data.revenueByClient.length === 0 ? (
+                <EmptyState title="Sin datos en este rango." />
+              ) : (
+                <ResponsiveContainer width="100%" height={240}>
+                  <BarChart data={data.revenueByClient} layout="vertical">
+                    <XAxis type="number" {...axis} />
+                    <YAxis type="category" dataKey="client" width={90} {...axis} />
+                    <Tooltip {...tooltip} formatter={(v) => money(Number(v))} />
+                    <Bar
+                      dataKey="amount"
+                      name="Facturado"
+                      fill="var(--accent)"
+                      radius={[0, 4, 4, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </Card>
+            <Card>
+              <CardTitle>Tiempo de entrega</CardTitle>
+              {data.deliverySample === 0 ? (
+                <EmptyState title="Sin proyectos terminados con fecha en este rango." />
+              ) : (
+                <div className="flex gap-8 py-4">
+                  <div>
+                    <p className="text-xs text-text-muted">Estimado promedio</p>
+                    <p className="text-2xl font-semibold">{data.avgEstimatedDays?.toFixed(1)} d</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-text-muted">Real promedio</p>
+                    <p className="text-2xl font-semibold">{data.avgActualDays?.toFixed(1)} d</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="mb-2 text-xs text-text-muted">Dificultad</p>
-                  {distribution.byDifficulty.map((b) => (
-                    <div key={b.key} className="mb-1.5 flex items-center justify-between text-xs">
-                      <span className="text-text-secondary">{b.key}</span>
-                      <span className="font-medium text-text-primary">{b.count}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </ChartCard>
-
-          <ChartCard title="Tiempo de entrega: estimado vs real">
-            {!delivery || delivery.sampleSize === 0 ? (
-              <p className="py-12 text-center text-sm text-text-muted">
-                Sin proyectos terminados con fecha estimada en este rango.
-              </p>
-            ) : (
-              <div className="flex items-center gap-8 py-4">
-                <div>
-                  <p className="text-xs text-text-muted">Estimado promedio</p>
-                  <p className="text-2xl font-semibold text-text-primary">
-                    {delivery.avgEstimatedDays!.toFixed(1)}d
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-muted">Real promedio</p>
-                  <p
-                    className={`text-2xl font-semibold ${
-                      delivery.avgActualDays! > delivery.avgEstimatedDays! ? "text-danger" : "text-success"
-                    }`}
-                  >
-                    {delivery.avgActualDays!.toFixed(1)}d
-                  </p>
-                </div>
-                <p className="text-xs text-text-muted">({delivery.sampleSize} proyectos)</p>
-              </div>
-            )}
-          </ChartCard>
-        </div>
+              )}
+            </Card>
+            <Distribution title="Por estado" buckets={data.byStatus} labels={STATUS_LABELS} />
+            <Distribution
+              title="Por dificultad"
+              buckets={data.byDifficulty}
+              labels={DIFFICULTY_LABELS}
+            />
+            <Distribution title="Por tamaño" buckets={data.bySize} labels={SIZE_LABELS} />
+          </div>
+        </>
       )}
     </div>
   );

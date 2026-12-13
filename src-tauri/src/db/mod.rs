@@ -86,7 +86,10 @@ pub fn app_root_dir() -> PathBuf {
             return dir;
         }
     }
-    APP_ROOT.get().cloned().unwrap_or_else(|| PathBuf::from("."))
+    APP_ROOT
+        .get()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 pub fn db_path() -> PathBuf {

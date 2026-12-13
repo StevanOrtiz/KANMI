@@ -115,9 +115,8 @@ pub fn list_project_references(
     project_id: String,
 ) -> AppResult<Vec<ProjectReference>> {
     let conn = db.lock();
-    let mut stmt = conn.prepare(
-        "SELECT * FROM project_references WHERE project_id = ?1 ORDER BY added_at DESC",
-    )?;
+    let mut stmt = conn
+        .prepare("SELECT * FROM project_references WHERE project_id = ?1 ORDER BY added_at DESC")?;
     let rows = stmt.query_map(params![project_id], row_to_reference)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

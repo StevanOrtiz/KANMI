@@ -152,7 +152,8 @@ pub fn delete_checklist_item(db: State<DbConnection>, id: String) -> AppResult<(
 #[tauri::command]
 pub fn list_templates(db: State<DbConnection>) -> AppResult<Vec<ChecklistTemplate>> {
     let conn = db.lock();
-    let mut stmt = conn.prepare("SELECT id, name, items FROM checklist_templates ORDER BY rowid")?;
+    let mut stmt =
+        conn.prepare("SELECT id, name, items FROM checklist_templates ORDER BY rowid")?;
     let rows = stmt.query_map([], |r| {
         Ok(ChecklistTemplate {
             id: r.get(0)?,
@@ -208,7 +209,10 @@ mod tests {
         let p = crate::commands::projects::create_project_impl(&conn, input(), None).unwrap();
         let added = add_impl(&conn, &p.id, " Extra ", None).unwrap();
         assert_eq!((added.label.as_str(), added.position), ("Extra", 7));
-        assert!(toggle_impl(&conn, &added.id).unwrap().completed_at.is_some());
+        assert!(toggle_impl(&conn, &added.id)
+            .unwrap()
+            .completed_at
+            .is_some());
         let mut ids: Vec<String> = list_impl(&conn, &p.id)
             .unwrap()
             .into_iter()

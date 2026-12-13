@@ -51,9 +51,8 @@ pub struct ReminderSettings {
 impl ReminderSettings {
     pub fn load(conn: &Connection) -> Self {
         let text = |key: &str| read_setting(conn, key);
-        let number = |key: &str, fallback: i64| {
-            text(key).and_then(|v| v.parse().ok()).unwrap_or(fallback)
-        };
+        let number =
+            |key: &str, fallback: i64| text(key).and_then(|v| v.parse().ok()).unwrap_or(fallback);
         let flag = |key: &str| text(key).map(|v| v == "true").unwrap_or(true);
         let time = |key: &str| text(key).and_then(|v| NaiveTime::parse_from_str(&v, "%H:%M").ok());
         Self {
@@ -244,7 +243,7 @@ pub fn spawn_scheduler(app: AppHandle) {
         loop {
             tokio::time::sleep(HEARTBEAT).await;
             beats += 1;
-            if beats % 2 == 0 {
+            if beats.is_multiple_of(2) {
                 housekeeping(&app);
             }
             let minutes = {

@@ -4,33 +4,78 @@
 @import "@fontsource/inter/600.css";
 @import "@fontsource/inter/700.css";
 
-@theme {
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0d12;
+  --surface-0: #12151c;
+  --surface-1: #1a1e27;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.18);
+  --glass-1: rgb(22 26 36 / 0.55);
+  --glass-2: rgb(255 255 255 / 0.14);
+  --glass-border: rgb(255 255 255 / 0.12);
+  --glass-border-bottom: rgb(255 255 255 / 0.04);
+  --glass-blur: 24px;
+  --text: rgb(255 255 255 / 0.92);
+  --text-2: rgb(255 255 255 / 0.74);
+  --muted: rgb(255 255 255 / 0.6);
+  --accent: #0a84ff;
+  --accent-hover: #339bff;
+  --on-accent: #fff;
+  --danger: #ff6961;
+  --warning: #ffb340;
+  --success: #30d158;
+  --blob-opacity: 0.18;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef1f6;
+  --surface-0: #ffffff;
+  --surface-1: #f3f5f9;
+  --line: rgb(15 23 42 / 0.12);
+  --line-strong: rgb(15 23 42 / 0.25);
+  --glass-1: rgb(255 255 255 / 0.62);
+  --glass-2: rgb(15 23 42 / 0.08);
+  --glass-border: rgb(255 255 255 / 0.9);
+  --glass-border-bottom: rgb(15 23 42 / 0.08);
+  --text: #10131a;
+  --text-2: #3b4252;
+  --muted: #5b6272;
+  --accent: #0064d2;
+  --accent-hover: #0052ad;
+  --danger: #c4231b;
+  --warning: #9a5b00;
+  --success: #137a32;
+  --blob-opacity: 0.14;
+}
+
+@theme inline {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 
-  /* Base surfaces (black -> gray scale) */
-  --color-bg-0: #0a0a0a;
-  --color-bg-1: #111214;
-  --color-bg-2: #1a1b1e;
-  --color-bg-3: #2a2c30;
-  --color-bg-4: #3f4247;
+  --color-bg-0: var(--bg);
+  --color-bg-1: var(--surface-0);
+  --color-bg-2: var(--surface-1);
+  --color-bg-3: var(--line);
+  --color-bg-4: var(--line-strong);
 
-  /* Text */
-  --color-text-primary: #f5f5f5;
-  --color-text-secondary: #a8abb1;
-  --color-text-muted: #6b6e74;
+  --color-text-primary: var(--text);
+  --color-text-secondary: var(--text-2);
+  --color-text-muted: var(--muted);
 
-  /* Single brand accent, reserved for primary actions / active focus */
-  --color-accent: #7c5cff;
-  --color-accent-hover: #9179ff;
-  --color-accent-muted: #7c5cff33;
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-muted: color-mix(in srgb, var(--accent) 20%, transparent);
 
-  /* Status colors — the only other places color is allowed to appear */
-  --color-danger: #ef4444;
-  --color-warning: #f59e0b;
-  --color-success: #22c55e;
-  --color-danger-muted: #ef444433;
-  --color-warning-muted: #f59e0b33;
-  --color-success-muted: #22c55e33;
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --color-danger-muted: color-mix(in srgb, var(--danger) 18%, transparent);
+  --color-warning-muted: color-mix(in srgb, var(--warning) 18%, transparent);
+  --color-success-muted: color-mix(in srgb, var(--success) 18%, transparent);
+
+  --radius-card: 14px;
 }
 
 html,
@@ -40,8 +85,8 @@ body,
 }
 
 body {
-  background-color: var(--color-bg-0);
-  color: var(--color-text-primary);
+  background-color: var(--bg);
+  color: var(--text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
@@ -51,8 +96,18 @@ body {
   box-sizing: border-box;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+select option {
+  background: var(--surface-0);
+  color: var(--text);
+}
+
 ::selection {
-  background-color: var(--color-accent-muted);
+  background-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 ::-webkit-scrollbar {
@@ -60,11 +115,103 @@ body {
   height: 10px;
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
+::-webkit-scrollbar-thumb {
+  background-color: var(--line-strong);
+  border-radius: 999px;
 }
 
-::-webkit-scrollbar-thumb {
-  background-color: var(--color-bg-4);
-  border-radius: 999px;
+/* Colored light behind the glass, so there is something to blur. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.backdrop span {
+  position: absolute;
+  width: 60vmax;
+  height: 60vmax;
+  border-radius: 50%;
+  opacity: var(--blob-opacity);
+  will-change: transform;
+}
+
+.backdrop span:nth-child(1) {
+  top: -25vmax;
+  left: -15vmax;
+  background: radial-gradient(closest-side, #0a84ff, transparent);
+}
+
+.backdrop span:nth-child(2) {
+  right: -20vmax;
+  top: 5vmax;
+  background: radial-gradient(closest-side, #8b5cf6, transparent);
+}
+
+.backdrop span:nth-child(3) {
+  bottom: -30vmax;
+  left: 25vmax;
+  background: radial-gradient(closest-side, #f59e0b, transparent);
+}
+
+/* Glass is reserved for chrome: sidebar, modals, drawer, toasts and menus.
+   Never inside lists (backdrop-filter is expensive). */
+.glass,
+.glass-strong {
+  background: var(--glass-1);
+  border: 1px solid var(--glass-border);
+  border-bottom-color: var(--glass-border-bottom);
+  box-shadow: inset 0 1px 0 var(--glass-border-bottom);
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+}
+
+.glass-strong {
+  background: color-mix(in srgb, var(--surface-0) 72%, transparent);
+  backdrop-filter: blur(28px) saturate(160%);
+}
+
+[data-glass="false"] .glass,
+[data-glass="false"] .glass-strong {
+  background: var(--surface-0);
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-strong {
+    background: var(--surface-0);
+    backdrop-filter: none;
+  }
+}
+
+/* "Exportar resumen": only the summary goes to paper / PDF. */
+@media print {
+  :root,
+  [data-theme] {
+    --bg: #fff;
+    --surface-0: #fff;
+    --surface-1: #f4f4f4;
+    --text: #000;
+    --text-2: #222;
+    --muted: #555;
+    --line: #ddd;
+  }
+
+  html,
+  body,
+  #root,
+  .app-shell,
+  .app-main {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  .backdrop,
+  .no-print,
+  aside {
+    display: none !important;
+  }
 }

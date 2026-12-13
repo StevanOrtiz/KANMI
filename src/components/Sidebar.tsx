@@ -1,58 +1,187 @@
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { useUIStore, type TabId } from "@/stores/uiStore";
+import { Button } from "@/components/ui/Button";
+import { TextInput } from "@/components/ui/Field";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { useNow } from "@/lib/useNow";
+import { elapsedSeconds, useFocusStore } from "@/stores/focusStore";
+import { useNavStore, type Section } from "@/stores/navStore";
+import { usePrefsStore } from "@/stores/prefsStore";
+import { useProjectsStore } from "@/stores/projectsStore";
+import type { SearchResult } from "@/lib/types";
 
-const NAV_ITEMS: { id: TabId; label: string; icon: string }[] = [
-  { id: "resumen", label: "Resumen", icon: "◧" },
+const NAV: { id: Section; label: string; icon: string }[] = [
+  { id: "inicio", label: "Inicio", icon: "◧" },
   { id: "proyectos", label: "Proyectos", icon: "▤" },
-  { id: "completados", label: "Completados", icon: "✓" },
   { id: "enfoque", label: "Enfoque", icon: "◎" },
-  { id: "calendario", label: "Calendario", icon: "▦" },
   { id: "analiticas", label: "Analíticas", icon: "▲" },
-  { id: "settings", label: "Settings", icon: "⚙" },
+  { id: "ajustes", label: "Ajustes", icon: "⚙" },
 ];
 
-export function Sidebar() {
-  const activeTab = useUIStore((s) => s.activeTab);
-  const setActiveTab = useUIStore((s) => s.setActiveTab);
+export function formatClock(seconds: number) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}`;
+}
+
+function Search() {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const openProject = useNavStore((s) => s.openProject);
+
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(() => {
+      if (!query.trim()) return setResults([]);
+      api.projects.search(query).then(
+        (r) => current && setResults(r),
+        () => {},
+      );
+    }, 150);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  function open(id: string) {
+    setQuery("");
+    (document.activeElement as HTMLElement | null)?.blur();
+    openProject(id);
+  }
 
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col gap-1 border-r border-bg-2 bg-bg-1 p-3">
-      <div className="mb-4 px-2 pt-2">
-        <h1 className="text-sm font-semibold tracking-tight text-text-primary">
-          Commission Suite
-        </h1>
+    <div className="relative">
+      <TextInput
+        id="global-search"
+        aria-label="Buscar proyectos, clientes y notas"
+        placeholder="Buscar  /"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setQuery("");
+            e.currentTarget.blur();
+          }
+          if (e.key === "Enter" && results[0]) open(results[0].projectId);
+        }}
+      />
+      {query.trim() && (
+        <div className="glass-strong absolute left-0 top-full z-30 mt-1 w-72 rounded-xl p-1 shadow-xl">
+          {results.length === 0 && (
+            <p className="px-3 py-2 text-xs text-text-muted">Sin resultados</p>
+          )}
+          {results.map((r) => (
+            <button
+              key={r.projectId}
+              type="button"
+              onClick={() => open(r.projectId)}
+              className="block w-full cursor-pointer rounded-lg px-3 py-2 text-left hover:bg-bg-3"
+            >
+              <span className="block truncate text-sm">{r.title}</span>
+              <span className="block truncate text-xs text-text-muted">
+                {r.subtitle} · {r.matched}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MiniTimer({ collapsed }: { collapsed: boolean }) {
+  const focus = useFocusStore();
+  const now = useNow(1000);
+  const go = useNavStore((s) => s.go);
+  const name = useProjectsStore((s) => s.projects.find((p) => p.id === focus.projectId)?.name);
+  if (focus.startedAt === null && focus.banked === 0) return null;
+  const left = Math.max(focus.durationMin * 60 - elapsedSeconds(focus, now.getTime()), 0);
+  return (
+    <button
+      type="button"
+      onClick={() => go({ section: "enfoque" })}
+      aria-label="Ver temporizador"
+      className="mt-auto cursor-pointer rounded-lg bg-accent-muted px-2 py-2 text-left"
+    >
+      <span className="block text-sm font-semibold tabular-nums">
+        {focus.finished ? "✓" : formatClock(left)}
+      </span>
+      {!collapsed && (
+        <span className="block truncate text-xs text-text-muted">{name ?? "Enfoque"}</span>
+      )}
+    </button>
+  );
+}
+
+export function Sidebar() {
+  const section = useNavStore((s) => s.section);
+  const go = useNavStore((s) => s.go);
+  const openEditor = useNavStore((s) => s.openEditor);
+  const collapsed = usePrefsStore((s) => s.prefs["ui.sidebar_collapsed"] === "true");
+  const setPref = usePrefsStore((s) => s.set);
+
+  return (
+    <aside
+      className={cn(
+        "glass relative z-20 flex h-full shrink-0 flex-col gap-2 rounded-none border-y-0 border-l-0 p-3",
+        collapsed ? "w-16" : "w-56",
+      )}
+    >
+      <div className="flex items-center justify-between gap-2 px-1">
+        {!collapsed && <h1 className="truncate text-sm font-semibold">Commission Suite</h1>}
+        <button
+          type="button"
+          aria-label={collapsed ? "Expandir menú" : "Contraer menú"}
+          onClick={() => setPref("ui.sidebar_collapsed", collapsed ? "false" : "true")}
+          className="cursor-pointer rounded-md px-2 py-1 text-text-muted hover:text-text-primary"
+        >
+          {collapsed ? "»" : "«"}
+        </button>
       </div>
 
-      <nav className="flex flex-col gap-1">
-        {NAV_ITEMS.map((item) => {
-          const isActive = activeTab === item.id;
+      {!collapsed && <Search />}
+      <Button
+        variant="primary"
+        aria-label="Nuevo proyecto"
+        onClick={() => openEditor("new")}
+        className="px-2"
+      >
+        {collapsed ? "+" : "+ Nuevo proyecto"}
+      </Button>
+
+      <nav className="mt-2 flex flex-col gap-1">
+        {NAV.map((item) => {
+          const active = section === item.id;
           return (
             <button
               key={item.id}
-              onClick={() => setActiveTab(item.id)}
+              type="button"
+              aria-label={item.label}
+              aria-current={active ? "page" : undefined}
+              onClick={() => go({ section: item.id })}
               className={cn(
-                "relative flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors cursor-pointer",
-                isActive
-                  ? "text-text-primary"
-                  : "text-text-secondary hover:text-text-primary",
+                "relative flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium",
+                active ? "text-text-primary" : "text-text-secondary hover:text-text-primary",
               )}
             >
-              {isActive && (
-                <motion.div
+              {active && (
+                <motion.span
                   layoutId="sidebar-active"
                   className="absolute inset-0 rounded-lg bg-bg-3"
                   transition={{ type: "spring", stiffness: 400, damping: 32 }}
                 />
               )}
-              <span className="relative z-10 w-4 text-center text-text-muted">
+              <span aria-hidden className="relative w-4 text-center">
                 {item.icon}
               </span>
-              <span className="relative z-10">{item.label}</span>
+              {!collapsed && <span className="relative">{item.label}</span>}
             </button>
           );
         })}
       </nav>
+
+      <MiniTimer collapsed={collapsed} />
     </aside>
   );
 }

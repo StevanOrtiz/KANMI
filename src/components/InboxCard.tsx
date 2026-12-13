@@ -1,86 +1,117 @@
-import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { Card } from "@/components/Card";
-import { Button } from "@/components/Button";
-import { Select } from "@/components/Field";
+import { Button } from "@/components/ui/Button";
+import { Card, CardTitle, EmptyState } from "@/components/ui/Card";
+import { Select } from "@/components/ui/Field";
 import { api } from "@/lib/api";
+import { formatDate } from "@/lib/dates";
+import { useAsync } from "@/lib/useAsync";
+import { useNavStore } from "@/stores/navStore";
+import { useLocale, usePrefsStore } from "@/stores/prefsStore";
 import { useProjectsStore } from "@/stores/projectsStore";
+import { toast } from "@/stores/toastStore";
+import { RULES } from "@/lib/constants";
 import type { QuickCapture } from "@/lib/types";
 
-const dateTimeFmt = new Intl.DateTimeFormat("es-MX", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-
 export function InboxCard() {
-  const { projects, fetchAll } = useProjectsStore();
-  const [captures, setCaptures] = useState<QuickCapture[]>([]);
+  const projects = useProjectsStore((s) => s.projects);
+  const version = useProjectsStore((s) => s.version);
+  const locale = useLocale();
+  const openProject = useNavStore((s) => s.openProject);
+  const { data: captures = [], retry } = useAsync(() => api.quickCapture.list(), [version]);
+  const open = projects.filter((p) => p.status !== "completed");
 
-  useEffect(() => {
-    fetchAll();
-    refresh();
-  }, [fetchAll]);
-
-  function refresh() {
-    api.quickCapture.list(false).then(setCaptures);
+  /** The note is resolved only if the step or project was really created. */
+  async function run(action: () => Promise<unknown>, message: string) {
+    try {
+      await action();
+      toast.success(message);
+      await useProjectsStore.getState().refresh();
+    } catch {
+      /* toast already shown; the note stays in the inbox */
+    }
+    retry();
   }
 
-  async function classify(id: string, projectId: string) {
-    if (!projectId) return;
-    await api.quickCapture.classify(id, projectId);
-    refresh();
+  function toProject(capture: QuickCapture) {
+    void run(async () => {
+      const project = await api.projects.create({
+        name: capture.text.slice(0, 80),
+        client: "Sin cliente",
+        mapType: "",
+        visualStyle: "",
+        size: "medium",
+        difficulty: "medium",
+        status: "waiting_payment",
+        priority: "medium",
+        clientUpdateIntervalDays: 3,
+        totalPrice: 0,
+        upfrontPercent: RULES.defaultUpfrontPercent,
+        currency: usePrefsStore.getState().prefs["general.currency"],
+        exchangeRate: 1,
+        estimatedDeliveryDate: null,
+        shortDescription: capture.text,
+        clientContact: null,
+      });
+      await api.quickCapture.classify(capture.id, project.id, false);
+      openProject(project.id);
+      useNavStore.getState().openEditor(project.id);
+    }, "Proyecto creado desde la nota");
   }
-
-  async function dismiss(id: string) {
-    await api.quickCapture.dismiss(id);
-    refresh();
-  }
-
-  if (captures.length === 0) return null;
-
-  const activeProjects = projects.filter((p) => p.status !== "completed");
 
   return (
     <Card>
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-text-primary">
-          Inbox <span className="text-text-muted">({captures.length})</span>
-        </h3>
-        <p className="text-[10px] text-text-muted">Ctrl+Shift+Espacio para anotar</p>
-      </div>
-      <ul className="flex flex-col gap-2">
-        <AnimatePresence initial={false}>
+      <CardTitle>Bandeja {captures.length > 0 && `(${captures.length})`}</CardTitle>
+      {captures.length === 0 ? (
+        <EmptyState title="Sin notas. Anotá una con Ctrl+Shift+Espacio." />
+      ) : (
+        <ul className="flex flex-col gap-2">
           {captures.map((c) => (
-            <motion.li
+            <li
               key={c.id}
-              layout
-              initial={{ opacity: 0, x: -8 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 8 }}
-              className="flex items-center justify-between gap-3 rounded-lg bg-bg-2 px-3 py-2"
+              className="flex flex-wrap items-center gap-2 rounded-lg bg-bg-2 px-3 py-2"
             >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm text-text-primary">{c.text}</p>
-                <p className="text-[10px] text-text-muted">{dateTimeFmt.format(new Date(c.createdAt))}</p>
+              <div className="min-w-48 flex-1">
+                <p className="break-words text-sm">{c.text}</p>
+                <p className="text-xs text-text-muted">{formatDate(c.createdAt, locale)}</p>
               </div>
+              <Button onClick={() => toProject(c)}>Convertir en proyecto</Button>
               <Select
-                className="w-40 shrink-0"
-                defaultValue=""
-                onChange={(e) => classify(c.id, e.target.value)}
+                aria-label="Agregar a proyecto"
+                className="w-48"
+                value=""
+                onChange={(e) => {
+                  const projectId = e.target.value;
+                  void run(
+                    () => api.quickCapture.classify(c.id, projectId, true),
+                    "Agregado como paso del proyecto",
+                  );
+                }}
               >
                 <option value="" disabled>
-                  Asignar a...
+                  Agregar a proyecto...
                 </option>
-                {activeProjects.map((p) => (
+                {open.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
                 ))}
               </Select>
-              <Button variant="ghost" className="shrink-0" onClick={() => dismiss(c.id)}>
+              <Button
+                variant="ghost"
+                onClick={async () => {
+                  await api.quickCapture.setDismissed(c.id, true);
+                  retry();
+                  toast.success("Nota descartada", {
+                    duration: 8000,
+                    undo: () => void api.quickCapture.setDismissed(c.id, false).then(retry),
+                  });
+                }}
+              >
                 Descartar
               </Button>
-            </motion.li>
+            </li>
           ))}
-        </AnimatePresence>
-      </ul>
+        </ul>
+      )}
     </Card>
   );
 }

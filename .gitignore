@@ -32,3 +32,5 @@ src-tauri/target
 .mcp.json
 EARTH_LAYOUT_PROMPT.md
 src-tauri/target-dist/
+test-results/
+playwright-report/

@@ -1,0 +1,40 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+    steps:
+      - name: Signing secret missing
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::TAURI_SIGNING_PRIVATE_KEY is not set; nothing to publish."
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        if: env.HAS_KEY == 'true'
+      - run: npm ci
+        if: env.HAS_KEY == 'true'
+      # Builds the NSIS installer, signs it and uploads it with latest.json.
+      - uses: tauri-apps/tauri-action@v0
+        if: env.HAS_KEY == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Commission Suite ${{ github.ref_name }}
+          includeUpdaterJson: true
+          args: --bundles nsis

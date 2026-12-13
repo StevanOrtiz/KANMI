@@ -1,77 +1,68 @@
 import { create } from "zustand";
 import { api } from "@/lib/api";
+import { toast } from "@/stores/toastStore";
 import type { Project, ProjectInput, ProjectStatus } from "@/lib/types";
 
 interface ProjectsState {
   projects: Project[];
-  loading: boolean;
-  error: string | null;
-  fetchAll: () => Promise<void>;
-  refreshSilently: () => Promise<void>;
-  createProject: (input: ProjectInput) => Promise<Project>;
-  updateProject: (id: string, input: ProjectInput) => Promise<Project>;
-  removeProject: (id: string) => Promise<void>;
+  loaded: boolean;
+  /** Bumped on every change so views that hold their own data reload. */
+  version: number;
+  refresh: () => Promise<void>;
+  create: (input: ProjectInput, templateId: string | null) => Promise<Project>;
+  update: (id: string, input: ProjectInput) => Promise<void>;
   setStatus: (id: string, status: ProjectStatus) => Promise<void>;
+  remove: (id: string) => Promise<void>;
   markClientUpdateSent: (id: string) => Promise<void>;
 }
 
-export const useProjectsStore = create<ProjectsState>((set, get) => ({
-  projects: [],
-  loading: false,
-  error: null,
+export const useProjectsStore = create<ProjectsState>((set, get) => {
+  const replace = (updated: Project) =>
+    set((s) => ({
+      projects: s.projects.map((p) => (p.id === updated.id ? updated : p)),
+      version: s.version + 1,
+    }));
 
-  fetchAll: async () => {
-    set({ loading: true, error: null });
-    try {
-      const projects = await api.projects.list();
-      set({ projects, loading: false });
-    } catch (e) {
-      set({ error: String(e), loading: false });
-    }
-  },
+  return {
+    projects: [],
+    loaded: false,
+    version: 0,
 
-  // Picks up external writes (e.g. the MCP server) without a loading flash.
-  refreshSilently: async () => {
-    try {
+    refresh: async () => {
       const projects = await api.projects.list();
-      if (JSON.stringify(projects) !== JSON.stringify(get().projects)) {
-        set({ projects });
+      set((s) => ({ projects, loaded: true, version: s.version + 1 }));
+    },
+
+    create: async (input, templateId) => {
+      const project = await api.projects.create(input, templateId);
+      await get().refresh();
+      return project;
+    },
+
+    update: async (id, input) => replace(await api.projects.update(id, input)),
+
+    // Optimistic: the card moves at once and snaps back if saving fails.
+    setStatus: async (id, status) => {
+      const before = get().projects.find((p) => p.id === id);
+      if (!before || before.status === status) return;
+      replace({ ...before, status });
+      try {
+        replace(await api.projects.setStatus(id, status));
+      } catch {
+        replace(before);
       }
-    } catch {
-      /* keep current state */
-    }
-  },
+    },
 
-  createProject: async (input) => {
-    const project = await api.projects.create(input);
-    set({ projects: [project, ...get().projects] });
-    return project;
-  },
+    remove: async (id) => {
+      const name = get().projects.find((p) => p.id === id)?.name;
+      await api.projects.remove(id);
+      await get().refresh();
+      toast.success(`Proyecto “${name}” borrado`, {
+        duration: 10_000,
+        undo: () => void api.projects.restore(id).then(get().refresh),
+      });
+    },
 
-  updateProject: async (id, input) => {
-    const updated = await api.projects.update(id, input);
-    set({
-      projects: get().projects.map((p) => (p.id === id ? updated : p)),
-    });
-    return updated;
-  },
-
-  removeProject: async (id) => {
-    await api.projects.remove(id);
-    set({ projects: get().projects.filter((p) => p.id !== id) });
-  },
-
-  setStatus: async (id, status) => {
-    const updated = await api.projects.setStatus(id, status);
-    set({
-      projects: get().projects.map((p) => (p.id === id ? updated : p)),
-    });
-  },
-
-  markClientUpdateSent: async (id) => {
-    const updated = await api.projects.markClientUpdateSent(id);
-    set({
-      projects: get().projects.map((p) => (p.id === id ? updated : p)),
-    });
-  },
-}));
+    markClientUpdateSent: async (id) => replace(await api.projects.markClientUpdateSent(id)),
+  };
+});

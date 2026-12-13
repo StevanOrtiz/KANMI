@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Commission Suite MCP server: lets an AI read project context and create
 // fully-specified projects (tasks, dates, references) in the app's SQLite DB.
-// Talks to the same data.db the Tauri app uses (WAL-less, so keep writes short).
+// Talks to the same data.db the Tauri app uses. The app owns the schema: this
+// server only reads and writes it, and business rules come from shared/rules.json.
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -20,31 +21,31 @@ if (!fs.existsSync(DB_PATH)) {
   process.exit(1);
 }
 
+const RULES = JSON.parse(fs.readFileSync(new URL("../shared/rules.json", import.meta.url), "utf8"));
+const SCHEMA_VERSION = 5;
+
 const db = new DatabaseSync(DB_PATH);
 db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
 
-// Same idempotent migration as src-tauri/src/db/schema.rs create_v4.
-function ensureSchema() {
-  const cols = db.prepare("PRAGMA table_info(project_checklist_items)").all().map((c) => c.name);
-  for (const [col, ty] of [["description", "TEXT"], ["due_date", "TEXT"], ["estimate_hours", "REAL"]]) {
-    if (!cols.includes(col)) db.exec(`ALTER TABLE project_checklist_items ADD COLUMN ${col} ${ty}`);
-  }
+const { user_version: version } = db.prepare("PRAGMA user_version").get();
+if (version < SCHEMA_VERSION) {
+  console.error("This database is from an older Commission Suite. Open the app (0.3.0 or newer) once first.");
+  process.exit(1);
 }
-ensureSchema();
+db.exec("PRAGMA journal_mode = WAL;");
 
 const now = () => new Date().toISOString();
 const uid = () => randomUUID();
 const text = (obj) => ({ content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }] });
 const fail = (msg) => ({ isError: true, content: [{ type: "text", text: msg }] });
 
-const SIZES = ["small", "medium", "large", "xo"];
-const STATUSES = ["waiting_payment", "in_progress", "in_revision", "delivered", "post_delivery_support", "completed"];
-const ACTIVE = ["waiting_payment", "in_progress", "in_revision"];
+const SIZES = RULES.sizes;
+const STATUSES = RULES.statuses;
+const ACTIVE = RULES.openStatuses;
+const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"];
+const MAX_REFERENCE_BYTES = 25 * 1024 * 1024;
 
-function getSetting(key, fallback) {
-  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
-  return row ? row.value : fallback;
-}
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
 function tx(fn) {
   db.exec("BEGIN IMMEDIATE");
@@ -61,7 +62,7 @@ function tx(fn) {
 // ---- date planning -------------------------------------------------------
 
 function isWorkday(d, workWeekends) {
-  const day = d.getUTCDay();
+  const day = d.getDay();
   return workWeekends || (day !== 0 && day !== 6);
 }
 
@@ -70,13 +71,16 @@ function addWorkdays(start, days, workWeekends) {
   const d = new Date(start);
   let left = Math.ceil(days);
   while (left > 0) {
-    d.setUTCDate(d.getUTCDate() + 1);
+    d.setDate(d.getDate() + 1);
     if (isWorkday(d, workWeekends)) left--;
   }
   return d;
 }
 
-const iso = (d) => d.toISOString().slice(0, 10);
+// Calendar dates are local: UTC would move them a day west of Greenwich.
+const pad = (n) => String(n).padStart(2, "0");
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseDate = (value) => new Date(`${value}T00:00:00`);
 
 function remainingHours(projectId) {
   const r = db
@@ -88,7 +92,7 @@ function remainingHours(projectId) {
 /** Hours already committed to active projects (queue ahead of a new one). */
 function queuedHours() {
   const rows = db
-    .prepare(`SELECT id, name, estimated_delivery_date FROM projects WHERE status IN (${ACTIVE.map(() => "?").join(",")})`)
+    .prepare(`SELECT id, name, estimated_delivery_date FROM projects WHERE deleted_at IS NULL AND status IN (${ACTIVE.map(() => "?").join(",")})`)
     .all(...ACTIVE);
   return rows.map((p) => ({ id: p.id, name: p.name, estimatedDeliveryDate: p.estimated_delivery_date, remainingHours: remainingHours(p.id) }));
 }
@@ -98,7 +102,7 @@ function planDelivery({ totalHours, hoursPerDay, bufferPct, workWeekends, includ
   const queueHours = queue.reduce((s, p) => s + p.remainingHours, 0);
   const buffered = (totalHours + queueHours) * (1 + bufferPct / 100);
   const workdays = buffered / hoursPerDay;
-  const start = startDate ? new Date(startDate) : new Date();
+  const start = startDate ? parseDate(startDate) : new Date();
   const end = addWorkdays(start, workdays, workWeekends);
   return { start, end, queue, queueHours, workdays: Math.ceil(workdays), buffered };
 }
@@ -117,21 +121,34 @@ function scheduleTasks(tasks, start, hoursPerDay, bufferPct, workWeekends, queue
 
 // ---- references ----------------------------------------------------------
 
-function appRoot() {
-  return DATA_DIR;
+function checkImage(file) {
+  if (!fs.existsSync(file)) return `File not found: ${file}`;
+  const ext = path.extname(file).slice(1).toLowerCase();
+  if (!IMAGE_EXTENSIONS.includes(ext)) return `Only images can be references: ${file}`;
+  if (fs.statSync(file).size > MAX_REFERENCE_BYTES) return `Image over 25 MB: ${file}`;
+  return null;
 }
 
+/** Stored relative to the data dir so backups work on another PC. */
 function attachReference(projectId, srcPath) {
-  const ext = (path.extname(srcPath).slice(1) || "bin").toLowerCase();
-  const dir = path.join(appRoot(), "projects", projectId, "references");
-  fs.mkdirSync(dir, { recursive: true });
-  const dest = path.join(dir, `${uid()}.${ext}`);
+  const ext = path.extname(srcPath).slice(1).toLowerCase();
+  const relative = `projects/${projectId}/references/${uid()}.${ext}`;
+  const dest = path.join(DATA_DIR, ...relative.split("/"));
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(srcPath, dest);
   const id = uid();
   db.prepare("INSERT INTO project_references (id, project_id, file_path, file_type, added_at, source) VALUES (?,?,?,?,?,'upload')")
-    .run(id, projectId, dest, ext, now());
+    .run(id, projectId, relative, ext, now());
   return { id, file: dest };
 }
+
+function linkClient(projectId, name) {
+  db.prepare("INSERT OR IGNORE INTO clients (id, name) VALUES (?, ?)").run(uid(), name.trim());
+  db.prepare("UPDATE projects SET client_id = (SELECT id FROM clients WHERE name = ? COLLATE NOCASE) WHERE id = ?")
+    .run(name.trim(), projectId);
+}
+
+const exists = (id) => !!db.prepare("SELECT 1 FROM projects WHERE id = ? AND deleted_at IS NULL").get(id);
 
 // ---- reads ---------------------------------------------------------------
 
@@ -143,13 +160,14 @@ function mapTask(r) {
 }
 
 function fullProject(id) {
-  const p = db.prepare("SELECT * FROM projects WHERE id = ?").get(id);
+  const p = db.prepare("SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL").get(id);
   if (!p) return null;
   return {
     id: p.id, name: p.name, client: p.client, mapType: p.map_type, visualStyle: p.visual_style,
     size: p.size, difficulty: p.difficulty, status: p.status, priority: p.priority,
     clientUpdateIntervalDays: p.client_update_interval_days, totalPrice: p.total_price,
-    upfrontPrice: p.upfront_price, estimatedDeliveryDate: p.estimated_delivery_date,
+    upfrontPrice: p.upfront_price, upfrontPercent: p.upfront_percent, currency: p.currency,
+    payments: db.prepare("SELECT amount, currency, paid_at, method FROM payments WHERE project_id = ? ORDER BY paid_at").all(id), estimatedDeliveryDate: p.estimated_delivery_date,
     shortDescription: p.short_description, clientContact: p.client_contact,
     createdAt: p.created_at, completedAt: p.completed_at,
     nextClientUpdateDueAt: p.next_client_update_due_at,
@@ -161,7 +179,7 @@ function fullProject(id) {
 
 // ---- server --------------------------------------------------------------
 
-const server = new McpServer({ name: "commission-suite", version: "0.1.0" });
+const server = new McpServer({ name: "commission-suite", version: "0.3.0" });
 
 server.registerTool(
   "get_overview",
@@ -191,8 +209,8 @@ server.registerTool(
   },
   async ({ status }) => {
     const rows = status
-      ? db.prepare("SELECT * FROM projects WHERE status = ? ORDER BY created_at DESC").all(status)
-      : db.prepare("SELECT * FROM projects ORDER BY created_at DESC").all();
+      ? db.prepare("SELECT * FROM projects WHERE deleted_at IS NULL AND status = ? ORDER BY created_at DESC").all(status)
+      : db.prepare("SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY created_at DESC").all();
     return text(rows.map((p) => ({
       id: p.id, name: p.name, client: p.client, status: p.status, size: p.size,
       priority: p.priority, estimatedDeliveryDate: p.estimated_delivery_date, totalPrice: p.total_price,
@@ -223,7 +241,7 @@ server.registerTool(
       bufferPct: z.number().min(0).max(200).default(25).describe("Safety margin on top, e.g. 25 = +25%"),
       workWeekends: z.boolean().default(false),
       includeQueue: z.boolean().default(true).describe("Add remaining hours of active projects ahead of this one"),
-      startDate: z.string().optional().describe("YYYY-MM-DD, default today"),
+      startDate: dateSchema.optional().describe("YYYY-MM-DD, default today"),
     },
   },
   async (a) => {
@@ -242,7 +260,7 @@ const taskSchema = z.object({
   label: z.string().min(1).describe("Short task name"),
   description: z.string().optional().describe("What exactly to do, acceptance criteria, tips"),
   estimateHours: z.number().positive().optional().describe("Realistic hours for this task"),
-  dueDate: z.string().optional().describe("YYYY-MM-DD; omitted = auto-scheduled from hours"),
+  dueDate: dateSchema.optional().describe("YYYY-MM-DD; omitted = auto-scheduled from hours"),
 });
 
 server.registerTool(
@@ -254,25 +272,30 @@ server.registerTool(
       name: z.string().min(1),
       client: z.string().min(1),
       size: z.enum(SIZES),
-      difficulty: z.string().default("medium").describe("Free text, e.g. easy/medium/hard"),
-      priority: z.enum(["low", "medium", "high"]).default("medium"),
+      difficulty: z.enum(RULES.difficulties).default("medium"),
+      priority: z.enum(RULES.priorities).default("medium"),
       status: z.enum(STATUSES).default("waiting_payment"),
       mapType: z.string().default(""),
       visualStyle: z.string().default(""),
-      clientUpdateIntervalDays: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).default(3),
+      clientUpdateIntervalDays: z.number().refine((n) => RULES.updateIntervals.includes(n)).default(3),
       totalPrice: z.number().min(0).default(0),
+      currency: z.string().length(3).default(RULES.defaultCurrency),
+      upfrontPercent: z.number().min(0).max(100).default(RULES.defaultUpfrontPercent),
       description: z.string().optional().describe("Long brief: scope, requirements, context, links/URLs, notes"),
       clientContact: z.string().optional(),
-      estimatedDeliveryDate: z.string().optional().describe("YYYY-MM-DD; omit to auto-compute"),
+      estimatedDeliveryDate: dateSchema.optional().describe("YYYY-MM-DD; omit to auto-compute"),
       tasks: z.array(taskSchema).min(1),
-      referenceFiles: z.array(z.string()).default([]).describe("Absolute local file paths to copy into the project as references"),
+      referenceFiles: z.array(z.string()).default([]).describe("Absolute local image paths (max 25 MB) to copy in as references"),
       hoursPerDay: z.number().positive().max(16).default(4),
       bufferPct: z.number().min(0).max(200).default(25),
       workWeekends: z.boolean().default(false),
     },
   },
   async (a) => {
-    for (const f of a.referenceFiles) if (!fs.existsSync(f)) return fail(`Reference file not found: ${f}`);
+    for (const f of a.referenceFiles) {
+      const problem = checkImage(f);
+      if (problem) return fail(problem);
+    }
     const totalHours = a.tasks.reduce((s, t) => s + (t.estimateHours ?? 0), 0);
     const plan = planDelivery({
       totalHours, hoursPerDay: a.hoursPerDay, bufferPct: a.bufferPct,
@@ -289,18 +312,20 @@ server.registerTool(
       db.prepare(
         `INSERT INTO projects (id,name,client,map_type,visual_style,size,difficulty,status,priority,
           client_update_interval_days,total_price,upfront_price,estimated_delivery_date,short_description,
-          client_contact,created_at,updated_at,completed_at,last_client_update_at,next_client_update_due_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?)`,
+          client_contact,created_at,updated_at,completed_at,last_client_update_at,next_client_update_due_at,
+          currency,upfront_percent)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)`,
       ).run(
         id, a.name, a.client, a.mapType, a.visualStyle, a.size, a.difficulty, a.status, a.priority,
-        a.clientUpdateIntervalDays, a.totalPrice, Math.round(a.totalPrice * 50) / 100, delivery,
-        a.description ?? null, a.clientContact ?? null, ts, ts, ts, next,
+        a.clientUpdateIntervalDays, a.totalPrice, Math.round(a.totalPrice * a.upfrontPercent) / 100, delivery,
+        a.description ?? null, a.clientContact ?? null, ts, ts, ts, next, a.currency, a.upfrontPercent,
       );
       db.prepare("INSERT INTO project_status_history (id,project_id,status,changed_at) VALUES (?,?,?,?)").run(uid(), id, a.status, ts);
       const ins = db.prepare(
         "INSERT INTO project_checklist_items (id,project_id,label,done,position,created_at,description,due_date,estimate_hours) VALUES (?,?,?,0,?,?,?,?,?)",
       );
       a.tasks.forEach((t, i) => ins.run(uid(), id, t.label, i, ts, t.description ?? null, dues[i], t.estimateHours ?? null));
+      linkClient(id, a.client);
       for (const f of a.referenceFiles) refs.push(attachReference(id, f));
     });
     return text({ created: fullProject(id), planning: { totalHours, workingDays: plan.workdays, queueHoursAhead: plan.queueHours } });
@@ -319,7 +344,7 @@ server.registerTool(
     },
   },
   async (a) => {
-    if (!db.prepare("SELECT 1 FROM projects WHERE id = ?").get(a.projectId)) return fail(`Project ${a.projectId} not found`);
+    if (!exists(a.projectId)) return fail(`Project ${a.projectId} not found`);
     const start = new Date();
     const dues = scheduleTasks(a.tasks, start, a.hoursPerDay, 0, a.workWeekends, remainingHours(a.projectId));
     tx(() => {
@@ -342,7 +367,7 @@ server.registerTool(
       label: z.string().optional(),
       description: z.string().nullable().optional(),
       estimateHours: z.number().positive().nullable().optional(),
-      dueDate: z.string().nullable().optional(),
+      dueDate: dateSchema.nullable().optional(),
       done: z.boolean().optional(),
     },
   },
@@ -371,16 +396,16 @@ server.registerTool(
     description: "Edit project fields: delivery date, description/brief, priority, status, price, etc.",
     inputSchema: {
       id: z.string(),
-      estimatedDeliveryDate: z.string().nullable().optional(),
+      estimatedDeliveryDate: dateSchema.nullable().optional(),
       description: z.string().nullable().optional(),
-      priority: z.enum(["low", "medium", "high"]).optional(),
+      priority: z.enum(RULES.priorities).optional(),
       status: z.enum(STATUSES).optional(),
       totalPrice: z.number().min(0).optional(),
-      difficulty: z.string().optional(),
+      difficulty: z.enum(RULES.difficulties).optional(),
     },
   },
   async (a) => {
-    const p = db.prepare("SELECT * FROM projects WHERE id = ?").get(a.id);
+    const p = db.prepare("SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL").get(a.id);
     if (!p) return fail(`Project ${a.id} not found`);
     const ts = now();
     const price = a.totalPrice ?? p.total_price;
@@ -390,7 +415,7 @@ server.registerTool(
       ).run(
         a.estimatedDeliveryDate !== undefined ? a.estimatedDeliveryDate : p.estimated_delivery_date,
         a.description !== undefined ? a.description : p.short_description,
-        a.priority ?? p.priority, a.status ?? p.status, price, Math.round(price * 50) / 100,
+        a.priority ?? p.priority, a.status ?? p.status, price, Math.round(price * p.upfront_percent) / 100,
         a.difficulty ?? p.difficulty, ts, a.id,
       );
       if (a.status && a.status !== p.status) {
@@ -405,12 +430,13 @@ server.registerTool(
 server.registerTool(
   "add_reference",
   {
-    description: "Copy a local file (image, PDF, etc.) into a project's references.",
+    description: "Copy a local image (max 25 MB) into a project's references.",
     inputSchema: { projectId: z.string(), filePath: z.string().describe("Absolute local path") },
   },
   async ({ projectId, filePath }) => {
-    if (!db.prepare("SELECT 1 FROM projects WHERE id = ?").get(projectId)) return fail(`Project ${projectId} not found`);
-    if (!fs.existsSync(filePath)) return fail(`File not found: ${filePath}`);
+    if (!exists(projectId)) return fail(`Project ${projectId} not found`);
+    const problem = checkImage(filePath);
+    if (problem) return fail(problem);
     return text(attachReference(projectId, filePath));
   },
 );

@@ -1,463 +1,463 @@
 /**
- * In-memory/localStorage stand-in for the Tauri backend, used only when the
- * app is opened outside the real Tauri webview (e.g. previewing the UI in a
- * plain browser). Mirrors src-tauri command behavior closely enough for
- * visual/interaction verification — it is never used by the packaged app.
+ * localStorage stand-in for the Rust backend, used only when the UI is opened
+ * in a plain browser (visual checks and end-to-end tests). Typed as `Api`, so
+ * it cannot drift from the real command surface.
  */
-import { computeNextClientUpdateDueAt, computeUpfrontPrice } from "@/lib/calc";
+import type { Api } from "@/lib/api";
+import { RULES } from "@/lib/constants";
+import { daysUntil, toDateString } from "@/lib/dates";
 import type {
+  Activity,
   ChecklistItem,
-  ClientRevenue,
-  DeliveryTimeStats,
-  MonthlyRevenue,
+  ChecklistTemplate,
+  Payment,
   Project,
-  ProjectDistribution,
   ProjectInput,
   ProjectReference,
-  ProjectStatus,
-  ProjectStatusHistoryEntry,
   QuickCapture,
-  ReminderLogEntry,
-  ReminderType,
+  TimeEntry,
 } from "@/lib/types";
 
-const STORAGE_KEY = "commission-suite-mock-db";
+const KEY = "commission-suite-mock-db-v2";
 
-const DEFAULT_CHECKLIST_TEMPLATE = [
-  "Blockout",
-  "Assets",
-  "Texturizado",
-  "Iluminación",
-  "Optimización",
-  "Exportar",
-  "Entrega",
-];
-
-interface MockDb {
+interface Db {
   projects: Project[];
-  references: ProjectReference[];
-  history: ProjectStatusHistoryEntry[];
   checklist: ChecklistItem[];
-  reminders: ReminderLogEntry[];
+  references: ProjectReference[];
+  payments: Payment[];
+  time: TimeEntry[];
+  activity: (Activity & { projectId: string })[];
+  captures: QuickCapture[];
+  templates: ChecklistTemplate[];
+  clients: { id: string; name: string; contact: string; notes: string }[];
   settings: Record<string, string>;
-  quickCaptures: QuickCapture[];
 }
 
-function emptyDb(): MockDb {
+const empty = (): Db => ({
+  projects: [],
+  checklist: [],
+  references: [],
+  payments: [],
+  time: [],
+  activity: [],
+  captures: [],
+  templates: [{ id: "tpl-3d", name: "Modelado 3D", items: RULES.defaultChecklist }],
+  clients: [],
+  settings: {},
+});
+
+function load(): Db {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? { ...empty(), ...(JSON.parse(raw) as Partial<Db>) } : empty();
+  } catch {
+    return empty();
+  }
+}
+
+const id = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+
+/** Runs `fn` over the database and persists it. */
+async function tx<T>(fn: (db: Db) => T): Promise<T> {
+  const db = load();
+  const result = fn(db);
+  localStorage.setItem(KEY, JSON.stringify(db));
+  return result;
+}
+
+function withDerived(db: Db, p: Project): Project {
+  const steps = db.checklist.filter((s) => s.projectId === p.id);
   return {
-    projects: [],
-    references: [],
-    history: [],
-    checklist: [],
-    reminders: [],
-    settings: {},
-    quickCaptures: [],
+    ...p,
+    paidAmount: db.payments.filter((x) => x.projectId === p.id).reduce((s, x) => s + x.amount, 0),
+    stepsTotal: steps.length,
+    stepsDone: steps.filter((s) => s.done).length,
   };
 }
 
-function load(): MockDb {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return emptyDb();
-    return { ...emptyDb(), ...(JSON.parse(raw) as MockDb) };
-  } catch {
-    return emptyDb();
-  }
+function find(db: Db, projectId: string): Project {
+  const project = db.projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Ese elemento ya no existe.");
+  return project;
 }
 
-function save(db: MockDb) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-  } catch {
-    // best-effort only — this is a preview convenience, not real storage
-  }
+function log(
+  db: Db,
+  projectId: string,
+  kind: string,
+  detail: string,
+  amount: number | null = null,
+) {
+  db.activity.unshift({ id: id(), projectId, kind, detail, amount, at: now() });
 }
 
-function uid() {
-  return crypto.randomUUID();
-}
-
-function now() {
-  return new Date().toISOString();
-}
-
-function bytesToDataUrl(bytes: number[], mime = "image/png"): string {
-  let binary = "";
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return `data:${mime};base64,${btoa(binary)}`;
-}
-
-function toProject(input: ProjectInput, id: string): Project {
-  const timestamp = now();
-  const upfrontPrice = computeUpfrontPrice(input.totalPrice);
-  const nextDue = computeNextClientUpdateDueAt(timestamp, input.clientUpdateIntervalDays);
-  return {
-    id,
-    name: input.name,
-    client: input.client,
-    mapType: input.mapType,
-    visualStyle: input.visualStyle,
-    size: input.size,
-    difficulty: input.difficulty,
-    status: input.status,
-    priority: input.priority,
-    clientUpdateIntervalDays: input.clientUpdateIntervalDays,
-    totalPrice: input.totalPrice,
-    upfrontPrice,
-    estimatedDeliveryDate: input.estimatedDeliveryDate,
-    shortDescription: input.shortDescription,
-    clientContact: input.clientContact,
-    createdAt: timestamp,
-    updatedAt: timestamp,
+function addStep(db: Db, projectId: string, label: string, parentId: string | null): ChecklistItem {
+  const step: ChecklistItem = {
+    id: id(),
+    projectId,
+    parentId,
+    label: label.trim(),
+    done: false,
+    position: db.checklist.filter((s) => s.projectId === projectId).length,
+    createdAt: now(),
     completedAt: null,
-    lastClientUpdateAt: timestamp,
-    nextClientUpdateDueAt: nextDue,
+    description: null,
+    dueDate: null,
+    estimateHours: null,
   };
+  db.checklist.push(step);
+  return step;
 }
 
-export const mockApi = {
+function ensureClient(db: Db, name: string) {
+  if (!db.clients.some((c) => c.name.toLowerCase() === name.trim().toLowerCase())) {
+    db.clients.push({ id: id(), name: name.trim(), contact: "", notes: "" });
+  }
+}
+
+const upfront = (i: ProjectInput) => Math.round(i.totalPrice * i.upfrontPercent) / 100;
+
+function create(db: Db, input: ProjectInput, templateId: string | null): Project {
+  const at = now();
+  const project: Project = {
+    ...input,
+    id: id(),
+    upfrontPrice: upfront(input),
+    createdAt: at,
+    updatedAt: at,
+    completedAt: null,
+    deletedAt: null,
+    lastClientUpdateAt: at,
+    nextClientUpdateDueAt: new Date(
+      Date.now() + input.clientUpdateIntervalDays * 86_400_000,
+    ).toISOString(),
+    paidAmount: 0,
+    stepsTotal: 0,
+    stepsDone: 0,
+    tags: [],
+  };
+  db.projects.unshift(project);
+  const template = db.templates.find((t) => t.id === templateId);
+  for (const label of template?.items ?? RULES.defaultChecklist) {
+    addStep(db, project.id, label, null);
+  }
+  ensureClient(db, input.client);
+  log(db, project.id, "status", input.status);
+  return withDerived(db, project);
+}
+
+const live = (db: Db) => db.projects.filter((p) => !p.deletedAt).map((p) => withDerived(db, p));
+
+export const mockApi: Api = {
   projects: {
-    async create(input: ProjectInput) {
-      const db = load();
-      const project = toProject(input, uid());
-      db.projects.unshift(project);
-      DEFAULT_CHECKLIST_TEMPLATE.forEach((label, position) => {
-        db.checklist.push({
-          id: uid(),
-          projectId: project.id,
-          label,
-          done: false,
-          position,
-          createdAt: project.createdAt,
-          completedAt: null,
-          description: null,
-          dueDate: null,
-          estimateHours: null,
-        });
-      });
-      save(db);
-      return project;
-    },
-    async get(id: string) {
-      return load().projects.find((p) => p.id === id) ?? null;
-    },
-    async list() {
-      return load().projects;
-    },
-    async update(id: string, input: ProjectInput) {
-      const db = load();
-      const idx = db.projects.findIndex((p) => p.id === id);
-      if (idx === -1) throw new Error(`project ${id} not found`);
-      const existing = db.projects[idx];
-      const upfrontPrice = computeUpfrontPrice(input.totalPrice);
-      const nextDue = computeNextClientUpdateDueAt(
-        existing.lastClientUpdateAt,
-        input.clientUpdateIntervalDays,
-      );
-      const timestamp = now();
-      const statusChanged = input.status !== existing.status;
-      const updated: Project = {
-        ...existing,
-        ...input,
-        upfrontPrice,
-        nextClientUpdateDueAt: nextDue,
-        updatedAt: timestamp,
-        completedAt: statusChanged
-          ? input.status === "completed"
-            ? existing.completedAt ?? timestamp
-            : null
-          : existing.completedAt,
-      };
-      db.projects[idx] = updated;
-      if (statusChanged) {
-        db.history.unshift({ id: uid(), projectId: id, status: input.status, changedAt: timestamp });
-      }
-      save(db);
-      return updated;
-    },
-    async remove(id: string) {
-      const db = load();
-      db.projects = db.projects.filter((p) => p.id !== id);
-      save(db);
-    },
-    async setStatus(id: string, status: ProjectStatus) {
-      const db = load();
-      const idx = db.projects.findIndex((p) => p.id === id);
-      if (idx === -1) throw new Error(`project ${id} not found`);
-      const timestamp = now();
-      db.projects[idx] = {
-        ...db.projects[idx],
-        status,
-        updatedAt: timestamp,
-        completedAt:
-          status === "completed" ? db.projects[idx].completedAt ?? timestamp : null,
-      };
-      db.history.unshift({
-        id: uid(),
-        projectId: id,
-        status,
-        changedAt: timestamp,
-      });
-      save(db);
-      return db.projects[idx];
-    },
-    async markClientUpdateSent(id: string) {
-      const db = load();
-      const idx = db.projects.findIndex((p) => p.id === id);
-      if (idx === -1) throw new Error(`project ${id} not found`);
-      const timestamp = now();
-      const nextDue = computeNextClientUpdateDueAt(
-        timestamp,
-        db.projects[idx].clientUpdateIntervalDays,
-      );
-      db.projects[idx] = {
-        ...db.projects[idx],
-        lastClientUpdateAt: timestamp,
-        nextClientUpdateDueAt: nextDue,
-        updatedAt: timestamp,
-      };
-      db.reminders.unshift({
-        id: uid(),
-        projectId: id,
-        type: "client_update_sent",
-        triggeredAt: timestamp,
-        acknowledgedAt: timestamp,
-      });
-      save(db);
-      return db.projects[idx];
-    },
+    list: () => tx(live),
+    create: (input, templateId = null) => tx((db) => create(db, input, templateId)),
+    update: (projectId, input) =>
+      tx((db) => {
+        const p = find(db, projectId);
+        if (p.status !== input.status) log(db, projectId, "status", input.status);
+        Object.assign(p, input, { upfrontPrice: upfront(input), updatedAt: now() });
+        ensureClient(db, input.client);
+        return withDerived(db, p);
+      }),
+    remove: (projectId) =>
+      tx((db) => {
+        find(db, projectId).deletedAt = now();
+      }),
+    restore: (projectId) =>
+      tx((db) => {
+        find(db, projectId).deletedAt = null;
+      }),
+    purge: (projectId) =>
+      tx((db) => {
+        db.projects = db.projects.filter((p) => p.id !== projectId);
+      }),
+    trash: () => tx((db) => db.projects.filter((p) => p.deletedAt)),
+    setStatus: (projectId, status) =>
+      tx((db) => {
+        const p = find(db, projectId);
+        p.status = status;
+        p.completedAt = status === "completed" ? (p.completedAt ?? now()) : null;
+        p.updatedAt = now();
+        log(db, projectId, "status", status);
+        return withDerived(db, p);
+      }),
+    markClientUpdateSent: (projectId) =>
+      tx((db) => {
+        const p = find(db, projectId);
+        p.lastClientUpdateAt = now();
+        p.nextClientUpdateDueAt = new Date(
+          Date.now() + p.clientUpdateIntervalDays * 86_400_000,
+        ).toISOString();
+        log(db, projectId, "reminder", "client_update_sent");
+        return withDerived(db, p);
+      }),
+    duplicate: (projectId) =>
+      tx((db) => {
+        const source = find(db, projectId);
+        return create(
+          db,
+          { ...source, name: `${source.name} (copia)`, status: "waiting_payment" },
+          null,
+        );
+      }),
+    activity: (projectId) => tx((db) => db.activity.filter((a) => a.projectId === projectId)),
+    search: (query) =>
+      tx((db) => {
+        const q = query.trim().toLowerCase();
+        if (!q) return [];
+        return live(db)
+          .filter((p) =>
+            [p.name, p.client, p.shortDescription ?? ""].some((v) => v.toLowerCase().includes(q)),
+          )
+          .slice(0, 12)
+          .map((p) => ({
+            projectId: p.id,
+            title: p.name,
+            subtitle: p.client,
+            matched: "Proyecto",
+          }));
+      }),
+    setTags: (projectId, tags) =>
+      tx((db) => {
+        const p = find(db, projectId);
+        p.tags = tags;
+        return withDerived(db, p);
+      }),
   },
   references: {
-    /** In-browser preview: `sourcePath` is actually a data: URL produced by
-     * reading the picked File via FileReader (no real filesystem access). */
-    async import(projectId: string, sourcePath: string) {
-      const db = load();
-      const ext = sourcePath.startsWith("data:")
-        ? sourcePath.slice(5, sourcePath.indexOf(";")).split("/")[1] ?? "bin"
-        : (sourcePath.split(".").pop() ?? "bin");
-      const ref: ProjectReference = {
-        id: uid(),
-        projectId,
-        filePath: sourcePath,
-        fileType: ext,
-        addedAt: now(),
-        source: "upload",
-      };
-      db.references.unshift(ref);
-      save(db);
-      return ref;
-    },
-    async addClipboardImage(projectId: string, bytes: number[]) {
-      const db = load();
-      const ref: ProjectReference = {
-        id: uid(),
-        projectId,
-        filePath: bytesToDataUrl(bytes),
-        fileType: "png",
-        addedAt: now(),
-        source: "clipboard",
-      };
-      db.references.unshift(ref);
-      save(db);
-      return ref;
-    },
-    async list(projectId: string) {
-      return load().references.filter((r) => r.projectId === projectId);
-    },
-    async remove(id: string) {
-      const db = load();
-      db.references = db.references.filter((r) => r.id !== id);
-      save(db);
-    },
-  },
-  history: {
-    async list(projectId: string) {
-      return load().history.filter((h) => h.projectId === projectId);
-    },
+    list: (projectId) => tx((db) => db.references.filter((r) => r.projectId === projectId)),
+    // In the browser "sourcePath" is already a data: URL.
+    import: (projectId, sourcePath) =>
+      tx((db) => {
+        const reference: ProjectReference = {
+          id: id(),
+          projectId,
+          filePath: sourcePath,
+          fileType: "png",
+          addedAt: now(),
+          source: "upload",
+        };
+        db.references.unshift(reference);
+        return reference;
+      }),
+    paste: (projectId, data) =>
+      mockApi.references.import(projectId, `data:image/png;base64,${data}`),
+    remove: (refId) =>
+      tx((db) => {
+        db.references = db.references.filter((r) => r.id !== refId);
+      }),
   },
   checklist: {
-    async list(projectId: string) {
-      return load().checklist.filter((c) => c.projectId === projectId).sort((a, b) => a.position - b.position);
-    },
-    async add(projectId: string, label: string) {
-      const db = load();
-      const items = db.checklist.filter((c) => c.projectId === projectId);
-      const item: ChecklistItem = {
-        id: uid(),
-        projectId,
-        label,
-        done: false,
-        position: items.length,
-        createdAt: now(),
-        completedAt: null,
-        description: null,
-        dueDate: null,
-        estimateHours: null,
-      };
-      db.checklist.push(item);
-      save(db);
-      return item;
-    },
-    async toggle(id: string) {
-      const db = load();
-      const idx = db.checklist.findIndex((c) => c.id === id);
-      if (idx === -1) throw new Error(`checklist item ${id} not found`);
-      const done = !db.checklist[idx].done;
-      db.checklist[idx] = { ...db.checklist[idx], done, completedAt: done ? now() : null };
-      save(db);
-      return db.checklist[idx];
-    },
-    async remove(id: string) {
-      const db = load();
-      db.checklist = db.checklist.filter((c) => c.id !== id);
-      save(db);
-    },
+    list: (projectId) =>
+      tx((db) =>
+        db.checklist
+          .filter((s) => s.projectId === projectId)
+          .sort((a, b) => a.position - b.position),
+      ),
+    add: (projectId, label, parentId = null) => tx((db) => addStep(db, projectId, label, parentId)),
+    toggle: (stepId) =>
+      tx((db) => {
+        const step = db.checklist.find((s) => s.id === stepId)!;
+        step.done = !step.done;
+        step.completedAt = step.done ? now() : null;
+        if (step.done) log(db, step.projectId, "step", step.label);
+        return { ...step };
+      }),
+    rename: (stepId, label) =>
+      tx((db) => {
+        const step = db.checklist.find((s) => s.id === stepId)!;
+        step.label = label.trim();
+        return { ...step };
+      }),
+    reorder: (_projectId, ids) =>
+      tx((db) => {
+        for (const step of db.checklist) {
+          const position = ids.indexOf(step.id);
+          if (position >= 0) step.position = position;
+        }
+      }),
+    remove: (stepId) =>
+      tx((db) => {
+        db.checklist = db.checklist.filter((s) => s.id !== stepId && s.parentId !== stepId);
+      }),
+  },
+  templates: {
+    list: () => tx((db) => db.templates),
+    save: (template) =>
+      tx((db) => {
+        const existing = db.templates.find((t) => t.id === template.id);
+        if (existing) Object.assign(existing, template);
+        else db.templates.push({ ...template, id: id() });
+      }),
+    remove: (templateId) =>
+      tx((db) => {
+        db.templates = db.templates.filter((t) => t.id !== templateId);
+      }),
+  },
+  payments: {
+    list: (projectId) => tx((db) => db.payments.filter((p) => p.projectId === projectId)),
+    add: (input) =>
+      tx((db) => {
+        const project = find(db, input.projectId);
+        db.payments.unshift({ ...input, id: id(), currency: project.currency });
+        log(db, input.projectId, "payment", project.currency, input.amount);
+      }),
+    remove: (paymentId) =>
+      tx((db) => {
+        db.payments = db.payments.filter((p) => p.id !== paymentId);
+      }),
+  },
+  time: {
+    list: (projectId) => tx((db) => db.time.filter((t) => t.projectId === projectId)),
+    add: (projectId, stepId, seconds, startedAt) =>
+      tx((db) => {
+        db.time.unshift({ id: id(), projectId, stepId, seconds, startedAt });
+      }),
+  },
+  clients: {
+    list: () =>
+      tx((db) =>
+        db.clients.map((c) => {
+          const own = live(db).filter((p) => p.client.toLowerCase() === c.name.toLowerCase());
+          return {
+            ...c,
+            projectCount: own.length,
+            billed: own.reduce((s, p) => s + p.totalPrice * p.exchangeRate, 0),
+          };
+        }),
+      ),
+    update: (clientId, contact, notes) =>
+      tx((db) => {
+        Object.assign(db.clients.find((c) => c.id === clientId) ?? {}, { contact, notes });
+      }),
+  },
+  tags: { list: () => tx((db) => [...new Set(db.projects.flatMap((p) => p.tags))].sort()) },
+  stats: {
+    money: () =>
+      tx((db) => {
+        const month = toDateString(new Date()).slice(0, 7);
+        const rate = (projectId: string) =>
+          db.projects.find((p) => p.id === projectId)?.exchangeRate ?? 1;
+        return {
+          collectedThisMonth: db.payments
+            .filter((p) => p.paidAt.startsWith(month))
+            .reduce((s, p) => s + p.amount * rate(p.projectId), 0),
+          pending: live(db).reduce(
+            (s, p) => s + Math.max(p.totalPrice - p.paidAmount, 0) * p.exchangeRate,
+            0,
+          ),
+        };
+      }),
+    streak: () =>
+      tx((db) => {
+        const days = db.activity
+          .filter((a) => a.detail === "client_update_sent" && daysUntil(a.at) > -7)
+          .map((a) => toDateString(new Date(a.at)));
+        return new Set(days).size;
+      }),
+    analytics: (from, to) =>
+      tx((db) => {
+        const inRange = (date: string) => (!from || date >= from) && (!to || date <= to);
+        const projects = live(db).filter((p) => inRange(toDateString(new Date(p.createdAt))));
+        const payments = db.payments.filter((p) => inRange(p.paidAt));
+        const billed = projects.reduce((s, p) => s + p.totalPrice * p.exchangeRate, 0);
+        const bucket = (key: "status" | "size" | "difficulty") =>
+          [...new Set(projects.map((p) => p[key]))].map((k) => ({
+            key: k as string,
+            count: projects.filter((p) => p[key] === k).length,
+          }));
+        const months = new Map<string, { billed: number; collected: number }>();
+        const month = (m: string) => {
+          const entry = months.get(m) ?? { billed: 0, collected: 0 };
+          months.set(m, entry);
+          return entry;
+        };
+        for (const p of projects) {
+          month(toDateString(new Date(p.createdAt)).slice(0, 7)).billed +=
+            p.totalPrice * p.exchangeRate;
+        }
+        for (const p of payments) month(p.paidAt.slice(0, 7)).collected += p.amount;
+        return {
+          billed,
+          collected: payments.reduce((s, p) => s + p.amount, 0),
+          averageTicket: projects.length ? billed / projects.length : 0,
+          hourlyRate: null,
+          revenueByMonth: [...months].sort().map(([m, v]) => ({ month: m, ...v })),
+          byStatus: bucket("status"),
+          bySize: bucket("size"),
+          byDifficulty: bucket("difficulty"),
+          revenueByClient: [...new Set(projects.map((p) => p.client))].map((client) => ({
+            client,
+            amount: projects
+              .filter((p) => p.client === client)
+              .reduce((s, p) => s + p.totalPrice * p.exchangeRate, 0),
+          })),
+          avgEstimatedDays: null,
+          avgActualDays: null,
+          deliverySample: 0,
+        };
+      }),
+    exportCsv: async () => {},
   },
   reminders: {
-    async logTriggered(projectId: string | null, kind: ReminderType) {
-      const db = load();
-      const entry: ReminderLogEntry = {
-        id: uid(),
-        projectId,
-        type: kind,
-        triggeredAt: now(),
-        acknowledgedAt: null,
-      };
-      db.reminders.unshift(entry);
-      save(db);
-      return entry;
-    },
-    async acknowledge(id: string) {
-      const db = load();
-      const idx = db.reminders.findIndex((r) => r.id === id);
-      if (idx === -1) throw new Error(`reminder ${id} not found`);
-      db.reminders[idx] = { ...db.reminders[idx], acknowledgedAt: now() };
-      save(db);
-      return db.reminders[idx];
-    },
-    /** No-op: the hourly scheduler only runs in the real backend, so there's
-     * never an active reminder to acknowledge in browser preview mode. */
-    async acknowledgeActive() {},
-    /** No-op: no persistent alarm system to reuse outside the real backend. */
-    async completeFocusSession() {},
-    async list(limit = 200) {
-      return load().reminders.slice(0, limit);
-    },
+    acknowledgeActive: async () => {},
+    completeFocusSession: async () => {},
   },
   settings: {
-    async get(key: string) {
-      return load().settings[key] ?? null;
-    },
-    async set(key: string, value: string) {
-      const db = load();
-      db.settings[key] = value;
-      save(db);
-    },
-    async getAll() {
-      return load().settings;
-    },
+    set: (key, value) =>
+      tx((db) => {
+        db.settings[key] = value;
+      }),
+    getAll: () => tx((db) => db.settings),
   },
-  analytics: {
-    async revenueByMonth(from: string | null, to: string | null): Promise<MonthlyRevenue[]> {
-      const projects = load().projects.filter((p) => inRange(p.createdAt, from, to));
-      const byMonth = new Map<string, number>();
-      for (const p of projects) {
-        const month = p.createdAt.slice(0, 7);
-        byMonth.set(month, (byMonth.get(month) ?? 0) + p.totalPrice);
-      }
-      return [...byMonth.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([month, amount]) => ({ month, amount }));
-    },
-    async projectDistribution(from: string | null, to: string | null): Promise<ProjectDistribution> {
-      const projects = load().projects.filter((p) => inRange(p.createdAt, from, to));
-      const bucket = (key: (p: Project) => string) => {
-        const counts = new Map<string, number>();
-        for (const p of projects) counts.set(key(p), (counts.get(key(p)) ?? 0) + 1);
-        return [...counts.entries()]
-          .sort(([, a], [, b]) => b - a)
-          .map(([key, count]) => ({ key, count }));
-      };
-      return {
-        byStatus: bucket((p) => p.status),
-        bySize: bucket((p) => p.size),
-        byDifficulty: bucket((p) => p.difficulty),
-      };
-    },
-    async deliveryTimeStats(from: string | null, to: string | null): Promise<DeliveryTimeStats> {
-      const projects = load().projects.filter(
-        (p) => inRange(p.createdAt, from, to) && p.completedAt && p.estimatedDeliveryDate,
-      );
-      if (projects.length === 0) {
-        return { avgEstimatedDays: null, avgActualDays: null, sampleSize: 0 };
-      }
-      const days = (a: string, b: string) => (new Date(a).getTime() - new Date(b).getTime()) / 86_400_000;
-      const avgEstimatedDays =
-        projects.reduce((sum, p) => sum + days(p.estimatedDeliveryDate!, p.createdAt), 0) / projects.length;
-      const avgActualDays =
-        projects.reduce((sum, p) => sum + days(p.completedAt!, p.createdAt), 0) / projects.length;
-      return { avgEstimatedDays, avgActualDays, sampleSize: projects.length };
-    },
-    async revenueByClient(from: string | null, to: string | null): Promise<ClientRevenue[]> {
-      const projects = load().projects.filter((p) => inRange(p.createdAt, from, to));
-      const byClient = new Map<string, number>();
-      for (const p of projects) byClient.set(p.client, (byClient.get(p.client) ?? 0) + p.totalPrice);
-      return [...byClient.entries()]
-        .sort(([, a], [, b]) => b - a)
-        .slice(0, 10)
-        .map(([client, amount]) => ({ client, amount }));
-    },
+  app: {
+    info: () =>
+      tx((db) => ({
+        version: "preview",
+        shortcut: db.settings["shortcuts.quick_capture"] ?? "Ctrl+Shift+Space",
+        shortcutError: null,
+        autostart: db.settings["general.autostart"] === "true",
+      })),
+    setAutostart: (enabled) => mockApi.settings.set("general.autostart", String(enabled)),
+    setShortcut: (shortcut) => mockApi.settings.set("shortcuts.quick_capture", shortcut),
+    openLogs: async () => {},
+    logError: async (message) => console.error(message),
+    checkUpdate: async () => null,
+    installUpdate: async () => {},
   },
   backup: {
-    /** Real export/import needs the filesystem + a zip writer, so it only
-     * runs against the actual Tauri backend — nothing meaningful to preview
-     * here beyond not crashing the Settings page. */
-    async export(): Promise<string> {
-      throw new Error("El backup solo está disponible en la app de escritorio.");
-    },
-    async import(): Promise<void> {
-      throw new Error("El backup solo está disponible en la app de escritorio.");
-    },
+    export: async (path) => path,
+    preview: async () => ({ exportedAt: now(), projects: 0 }),
+    import: async () => {},
   },
   quickCapture: {
-    async add(text: string) {
-      const db = load();
-      const capture: QuickCapture = {
-        id: uid(),
-        text,
-        createdAt: now(),
-        projectId: null,
-        resolvedAt: null,
-      };
-      db.quickCaptures.unshift(capture);
-      save(db);
-      return capture;
-    },
-    async list(includeResolved = false) {
-      const captures = load().quickCaptures;
-      return includeResolved ? captures : captures.filter((c) => !c.resolvedAt);
-    },
-    async classify(id: string, projectId: string) {
-      const db = load();
-      const idx = db.quickCaptures.findIndex((c) => c.id === id);
-      if (idx === -1) throw new Error(`quick capture ${id} not found`);
-      db.quickCaptures[idx] = { ...db.quickCaptures[idx], projectId, resolvedAt: now() };
-      save(db);
-      return db.quickCaptures[idx];
-    },
-    async dismiss(id: string) {
-      const db = load();
-      const idx = db.quickCaptures.findIndex((c) => c.id === id);
-      if (idx === -1) throw new Error(`quick capture ${id} not found`);
-      db.quickCaptures[idx] = { ...db.quickCaptures[idx], resolvedAt: now() };
-      save(db);
-      return db.quickCaptures[idx];
-    },
+    add: (text) =>
+      tx((db) => {
+        const capture: QuickCapture = {
+          id: id(),
+          text: text.trim(),
+          createdAt: now(),
+          projectId: null,
+          resolvedAt: null,
+        };
+        db.captures.unshift(capture);
+        return capture;
+      }),
+    list: () => tx((db) => db.captures.filter((c) => !c.resolvedAt)),
+    classify: (captureId, projectId, asStep) =>
+      tx((db) => {
+        const capture = db.captures.find((c) => c.id === captureId)!;
+        find(db, projectId);
+        if (asStep) addStep(db, projectId, capture.text, null);
+        Object.assign(capture, { projectId, resolvedAt: now() });
+        return { ...capture };
+      }),
+    setDismissed: (captureId, dismissed) =>
+      tx((db) => {
+        const capture = db.captures.find((c) => c.id === captureId);
+        if (capture) capture.resolvedAt = dismissed ? now() : null;
+      }),
   },
 };
-
-function inRange(date: string, from: string | null, to: string | null): boolean {
-  if (from && date < from) return false;
-  if (to && date > to) return false;
-  return true;
-}

@@ -6,7 +6,9 @@ use tauri::State;
 
 fn add_impl(conn: &Connection, input: PaymentInput) -> AppResult<()> {
     if input.amount.is_nan() || input.amount <= 0.0 {
-        return Err(AppError::Validation("El monto debe ser mayor que 0.".into()));
+        return Err(AppError::Validation(
+            "El monto debe ser mayor que 0.".into(),
+        ));
     }
     if chrono::NaiveDate::parse_from_str(&input.paid_at, "%Y-%m-%d").is_err() {
         return Err(AppError::Validation("Fecha de pago inválida.".into()));

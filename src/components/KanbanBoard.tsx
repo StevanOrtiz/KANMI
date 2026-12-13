@@ -2,103 +2,67 @@ import { useState } from "react";
 import {
   DndContext,
   DragOverlay,
+  KeyboardSensor,
   PointerSensor,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
-  type DragStartEvent,
 } from "@dnd-kit/core";
-import { motion, AnimatePresence } from "framer-motion";
-import { Badge } from "@/components/Badge";
-import { DueIndicator } from "@/components/DueIndicator";
-import { ACTIVE_STATUS_ORDER, STATUS_LABELS } from "@/lib/constants";
+import { ProjectCard } from "@/components/ProjectCard";
 import { cn } from "@/lib/cn";
-import { daysUntilDue } from "@/lib/dashboard";
-import { useNow } from "@/lib/useNow";
+import { ACTIVE_STATUS_ORDER, STATUS_LABELS } from "@/lib/constants";
 import type { Project, ProjectStatus } from "@/lib/types";
 
-const money = new Intl.NumberFormat("es-MX", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-
-function KanbanCardVisual({
-  project,
-  overlay,
-  className,
-}: {
-  project: Project;
-  overlay?: boolean;
-  className?: string;
-}) {
-  const now = useNow(60_000);
-  const days = daysUntilDue(project, now);
-
+/** Space picks a card up and arrows move it; Enter opens the project. */
+function KanbanCard({ project, onOpen }: { project: Project; onOpen: (id: string) => void }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: project.id });
   return (
     <div
-      className={cn(
-        "cursor-grab select-none rounded-lg border border-bg-3 bg-bg-2 p-3 active:cursor-grabbing",
-        overlay && "shadow-xl ring-1 ring-accent/50",
-        className,
-      )}
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      aria-label={`${project.name}, ${STATUS_LABELS[project.status]}`}
+      className={cn("cursor-grab rounded-card", isDragging && "opacity-40")}
+      onClick={() => !isDragging && onOpen(project.id)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !isDragging) onOpen(project.id);
+        else listeners?.onKeyDown?.(e);
+      }}
     >
-      <p className="text-sm font-medium text-text-primary">{project.name}</p>
-      <p className="text-xs text-text-muted">{project.client}</p>
-      <div className="mt-2 flex items-center justify-between">
-        <span className="text-xs text-text-secondary">{money.format(project.totalPrice)}</span>
-        {project.priority === "high" && <Badge tone="warning">Alta</Badge>}
-      </div>
-      {days !== null && <DueIndicator days={days} className="mt-1.5" />}
+      <ProjectCard project={project} />
     </div>
   );
 }
 
-function KanbanCard({ project, onOpen }: { project: Project; onOpen: (p: Project) => void }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-    id: project.id,
-  });
-
-  return (
-    <motion.div
-      layout
-      ref={setNodeRef}
-      {...listeners}
-      {...attributes}
-      onClick={() => !isDragging && onOpen(project)}
-    >
-      <KanbanCardVisual project={project} className={isDragging ? "opacity-40" : undefined} />
-    </motion.div>
-  );
-}
-
-function KanbanColumn({
+function Column({
   status,
   projects,
   onOpen,
 }: {
   status: ProjectStatus;
   projects: Project[];
-  onOpen: (p: Project) => void;
+  onOpen: (id: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
-
   return (
-    <div
+    <section
       ref={setNodeRef}
+      aria-label={STATUS_LABELS[status]}
       className={cn(
-        "flex w-64 shrink-0 flex-col gap-2 rounded-xl border border-bg-2 bg-bg-1 p-3 transition-colors",
-        isOver && "border-accent/60 bg-bg-2",
+        "flex w-64 shrink-0 flex-col gap-2 rounded-card border border-bg-3 bg-bg-2 p-2.5",
+        isOver && "border-accent",
       )}
     >
-      <div className="mb-1 flex items-center justify-between">
-        <h4 className="text-xs font-semibold text-text-secondary">{STATUS_LABELS[status]}</h4>
-        <span className="text-xs text-text-muted">{projects.length}</span>
-      </div>
-      <AnimatePresence initial={false}>
-        {projects.map((p) => (
-          <KanbanCard key={p.id} project={p} onOpen={onOpen} />
-        ))}
-      </AnimatePresence>
-    </div>
+      <h4 className="flex justify-between px-1 text-xs font-semibold text-text-secondary">
+        {STATUS_LABELS[status]}
+        <span className="text-text-muted">{projects.length}</span>
+      </h4>
+      {projects.map((p) => (
+        <KanbanCard key={p.id} project={p} onOpen={onOpen} />
+      ))}
+    </section>
   );
 }
 
@@ -109,49 +73,52 @@ export function KanbanBoard({
 }: {
   projects: Project[];
   onStatusChange: (id: string, status: ProjectStatus) => void;
-  onOpen: (p: Project) => void;
+  onOpen: (id: string) => void;
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
+      // One arrow press moves a whole column.
+      coordinateGetter: (event, { currentCoordinates }) => {
+        const step = {
+          ArrowRight: [268, 0],
+          ArrowLeft: [-268, 0],
+          ArrowDown: [0, 40],
+          ArrowUp: [0, -40],
+        }[event.code];
+        return step
+          ? { x: currentCoordinates.x + step[0], y: currentCoordinates.y + step[1] }
+          : undefined;
+      },
+    }),
   );
+  const active = projects.find((p) => p.id === activeId);
 
-  const byStatus = ACTIVE_STATUS_ORDER.map((status) => ({
-    status,
-    projects: projects.filter((p) => p.status === status),
-  }));
-
-  function handleDragStart(e: DragStartEvent) {
-    setActiveId(String(e.active.id));
-  }
-
-  function handleDragEnd(e: DragEndEvent) {
+  function end(e: DragEndEvent) {
     setActiveId(null);
-    const { active, over } = e;
-    if (!over) return;
-    const newStatus = over.id as ProjectStatus;
-    const project = projects.find((p) => p.id === active.id);
-    if (project && project.status !== newStatus) {
-      onStatusChange(project.id, newStatus);
-    }
+    if (e.over) onStatusChange(String(e.active.id), e.over.id as ProjectStatus);
   }
-
-  const activeProject = projects.find((p) => p.id === activeId) ?? null;
 
   return (
     <DndContext
       sensors={sensors}
-      onDragStart={handleDragStart}
-      onDragEnd={handleDragEnd}
+      onDragStart={(e) => setActiveId(String(e.active.id))}
+      onDragCancel={() => setActiveId(null)}
+      onDragEnd={end}
     >
       <div className="flex gap-3 overflow-x-auto pb-2">
-        {byStatus.map(({ status, projects: columnProjects }) => (
-          <KanbanColumn key={status} status={status} projects={columnProjects} onOpen={onOpen} />
+        {ACTIVE_STATUS_ORDER.map((status) => (
+          <Column
+            key={status}
+            status={status}
+            projects={projects.filter((p) => p.status === status)}
+            onOpen={onOpen}
+          />
         ))}
       </div>
-      <DragOverlay>
-        {activeProject && <KanbanCardVisual project={activeProject} overlay />}
-      </DragOverlay>
+      <DragOverlay>{active && <ProjectCard project={active} className="shadow-xl" />}</DragOverlay>
     </DndContext>
   );
 }

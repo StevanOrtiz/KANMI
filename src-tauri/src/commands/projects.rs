@@ -69,11 +69,18 @@ fn validate(input: &ProjectInput) -> AppResult<()> {
     )?;
     check(input.exchange_rate > 0.0, "La tasa debe ser mayor que 0.")?;
     check(r.sizes.contains(&input.size), "Tamaño inválido.")?;
-    check(r.difficulties.contains(&input.difficulty), "Dificultad inválida.")?;
-    check(r.statuses.contains(&input.status), "Estado inválido.")?;
-    check(r.priorities.contains(&input.priority), "Prioridad inválida.")?;
     check(
-        r.update_intervals.contains(&input.client_update_interval_days),
+        r.difficulties.contains(&input.difficulty),
+        "Dificultad inválida.",
+    )?;
+    check(r.statuses.contains(&input.status), "Estado inválido.")?;
+    check(
+        r.priorities.contains(&input.priority),
+        "Prioridad inválida.",
+    )?;
+    check(
+        r.update_intervals
+            .contains(&input.client_update_interval_days),
         "Intervalo de update inválido.",
     )?;
     if let Some(date) = &input.estimated_delivery_date {
@@ -100,7 +107,10 @@ fn query_projects(conn: &Connection, filter: &str) -> AppResult<Vec<Project>> {
 }
 
 pub fn list_projects_impl(conn: &Connection) -> AppResult<Vec<Project>> {
-    query_projects(conn, "WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC")
+    query_projects(
+        conn,
+        "WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC",
+    )
 }
 
 fn add_history(conn: &Connection, id: &str, status: &str, at: &str) -> rusqlite::Result<()> {
@@ -179,7 +189,12 @@ pub fn create_project_impl(
 
 /// Records a status change. `completed_at` is kept while completed and cleared
 /// on reopen so a later completion reflects the new date.
-fn apply_status_change(conn: &Connection, id: &str, status: &str, at: &str) -> rusqlite::Result<()> {
+fn apply_status_change(
+    conn: &Connection,
+    id: &str,
+    status: &str,
+    at: &str,
+) -> rusqlite::Result<()> {
     conn.execute(
         "UPDATE projects SET completed_at = CASE WHEN ?1 = 'completed' THEN COALESCE(completed_at, ?2) END
          WHERE id = ?3",
@@ -430,7 +445,10 @@ fn search_impl(conn: &Connection, query: &str) -> AppResult<Vec<SearchResult>> {
 
 fn set_tags_impl(conn: &Connection, id: &str, tags: &[String]) -> AppResult<Project> {
     let tx = conn.unchecked_transaction()?;
-    tx.execute("DELETE FROM project_tags WHERE project_id = ?1", params![id])?;
+    tx.execute(
+        "DELETE FROM project_tags WHERE project_id = ?1",
+        params![id],
+    )?;
     for tag in tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
         tx.execute(
             "INSERT OR IGNORE INTO tags (id, name) VALUES (?1, ?2)",
@@ -442,7 +460,10 @@ fn set_tags_impl(conn: &Connection, id: &str, tags: &[String]) -> AppResult<Proj
             params![id, tag],
         )?;
     }
-    tx.execute("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM project_tags)", [])?;
+    tx.execute(
+        "DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM project_tags)",
+        [],
+    )?;
     tx.commit()?;
     get_project_impl(conn, id)
 }
