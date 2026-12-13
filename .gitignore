@@ -31,3 +31,4 @@ src-tauri/target
 .claude/
 .mcp.json
 EARTH_LAYOUT_PROMPT.md
+src-tauri/target-dist/

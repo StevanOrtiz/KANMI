@@ -1,6 +1,7 @@
 mod commands;
 mod db;
 mod reminders;
+mod updater;
 
 use db::DbConnection;
 use reminders::ReminderState;
@@ -21,6 +22,7 @@ fn show_and_announce(app: &AppHandle) {
         let _ = window.set_focus();
     }
     let _ = app.emit("app:shown", ());
+    updater::check_for_update(app);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -30,6 +32,7 @@ pub fn run() {
             show_and_announce(app);
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -109,6 +112,7 @@ pub fn run() {
                 .build(app)?;
 
             reminders::spawn_scheduler(app.handle().clone());
+            updater::check_for_update(app.handle());
 
             Ok(())
         })
