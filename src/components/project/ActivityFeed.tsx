@@ -27,7 +27,7 @@ export function ActivityFeed({ projectId }: { projectId: string }) {
       case "status":
         return t("Estado: {0}", t(STATUS_LABELS[a.detail as ProjectStatus] ?? a.detail));
       case "step":
-        return t("Paso hecho: {0}", a.detail);
+        return t("Paso hecho: {0}", t(a.detail));
       case "payment":
         return t("Pago: {0}", money(a.amount ?? 0, a.detail));
       case "reminder":
