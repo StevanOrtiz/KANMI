@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/logo.png" alt="KANMI logo" width="160">
+
 # KANMI
 
 ### Your commission studio, in a single window.

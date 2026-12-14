@@ -32,10 +32,13 @@ export function BootSplash() {
           transition={{ duration: 0.25 }}
         >
           <audio ref={audio} src="/audio/boot.mp3" />
-          <motion.span
-            className="h-16 w-16 rounded-full border-2 border-accent"
-            animate={{ scale: [0.8, 1.1, 0.8] }}
-            transition={{ duration: 1.2, repeat: Infinity }}
+          <motion.img
+            src="/logo.png"
+            alt=""
+            className="h-28 w-28"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: [0.97, 1.03, 0.97] }}
+            transition={{ scale: { duration: 2.4, repeat: Infinity, ease: "easeInOut" } }}
           />
           <p className="text-sm font-semibold uppercase tracking-[0.35em]">KANMI</p>
           <Button variant="ghost" onClick={() => setVisible(false)} autoFocus>

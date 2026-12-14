@@ -131,7 +131,12 @@ export function Sidebar() {
       )}
     >
       <div className="flex items-center justify-between gap-2 px-1">
-        {!collapsed && <h1 className="truncate text-sm font-semibold">KANMI</h1>}
+        {!collapsed && (
+          <h1 className="flex items-center gap-2 truncate text-sm font-semibold">
+            <img src="/logo.png" alt="" className="h-7 w-7" />
+            KANMI
+          </h1>
+        )}
         <button
           type="button"
           aria-label={collapsed ? t("Expandir menú") : t("Contraer menú")}
