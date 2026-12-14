@@ -19,7 +19,7 @@ import type {
   TimeEntry,
 } from "@/lib/types";
 
-const KEY = "commission-suite-mock-db-v2";
+const KEY = "kanmi-mock-db-v2";
 
 const MOCK_TARGETS: Record<string, string[]> = {
   png: ["jpg", "webp", "avif"],

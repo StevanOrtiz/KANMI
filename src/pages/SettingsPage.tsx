@@ -386,7 +386,7 @@ function Data() {
 
   async function exportBackup() {
     const path = await save({
-      defaultPath: `commission-suite-backup-${toDateString(new Date())}.zip`,
+      defaultPath: `kanmi-backup-${toDateString(new Date())}.zip`,
       filters: [{ name: t("Backup"), extensions: ["zip"] }],
     });
     if (!path) return;
@@ -465,7 +465,7 @@ function About() {
 
   return (
     <Group title={t("Acerca de")}>
-      <Row label="Commission Suite" hint={t("Versión {0}", info.data?.version ?? "...")}>
+      <Row label="KANMI" hint={t("Versión {0}", info.data?.version ?? "...")}>
         {available ? (
           <Button variant="primary" onClick={() => void api.app.installUpdate().catch(() => {})}>
             {t("Instalar")} {available}

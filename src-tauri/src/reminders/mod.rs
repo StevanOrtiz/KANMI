@@ -125,7 +125,7 @@ fn notify(app: &AppHandle, body: &str) {
     if let Err(e) = app
         .notification()
         .builder()
-        .title("Commission Suite")
+        .title("KANMI")
         .body(body)
         .show()
     {

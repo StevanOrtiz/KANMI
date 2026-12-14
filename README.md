@@ -1,83 +1,84 @@
 <div align="center">
 
-# Commission Suite
+# KANMI
 
-### Tu estudio de comisiones, en una sola ventana.
+### Your commission studio, in a single window.
 
-Proyectos, clientes, cobros, tiempo y archivos, sin hojas de cálculo ni notas sueltas.
+Projects, clients, payments, time and files, without spreadsheets or loose notes.
 
-[![Descargar para Windows](https://img.shields.io/badge/Descargar-Windows_10%2F11-0a84ff?style=for-the-badge&logo=windows)](https://github.com/StevanOrtiz/commission-suite/releases/latest)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows_10%2F11-0a84ff?style=for-the-badge&logo=windows)](https://github.com/StevanOrtiz/KANMI/releases/latest)
 
-[![Versión](https://img.shields.io/github/v/release/StevanOrtiz/commission-suite?label=versi%C3%B3n)](https://github.com/StevanOrtiz/commission-suite/releases/latest)
-[![CI](https://github.com/StevanOrtiz/commission-suite/actions/workflows/ci.yml/badge.svg)](https://github.com/StevanOrtiz/commission-suite/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/release/StevanOrtiz/KANMI?label=version)](https://github.com/StevanOrtiz/KANMI/releases/latest)
+[![CI](https://github.com/StevanOrtiz/KANMI/actions/workflows/ci.yml/badge.svg)](https://github.com/StevanOrtiz/KANMI/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-![Inicio de Commission Suite](docs/screenshots/inicio.png)
+![KANMI home screen](docs/screenshots/home.png)
 
 </div>
 
-## Deja de perseguir tus propios proyectos
+## Stop chasing your own projects
 
-Si trabajas por comisiones, ya conoces el problema: entregas que se cruzan, anticipos sin anotar, clientes esperando noticias. Commission Suite te muestra **qué hacer hoy, quién te debe y qué se entrega pronto**.
+If you work on commissions you know the problem: overlapping deadlines, deposits nobody wrote down, clients waiting for news. KANMI shows you **what to do today, who owes you and what is due soon**.
 
-- **Tus datos son tuyos.** Se guardan en tu computadora. Sin cuentas ni suscripciones.
-- **Funciona sin internet.**
-- **Se actualiza sola**, con instaladores firmados.
+- **Your data stays yours.** It lives on your computer. No accounts, no subscriptions.
+- **Works offline.**
+- **Updates itself** with signed installers.
 
-## Todo el trabajo a la vista
+## All your work at a glance
 
-Kanban, lista, calendario, entregados y clientes: el mismo trabajo desde el ángulo que necesites.
+Kanban, list, calendar, delivered and clients: the same work from whichever angle you need.
 
-![Tablero Kanban](docs/screenshots/proyectos.png)
+![Kanban board](docs/screenshots/projects.png)
 
-## Cada proyecto, completo
+## Every project, complete
 
-Precio, anticipo, saldo, pasos, referencias, notas del cliente e historial en una página. Exporta el resumen a PDF cuando el cliente lo pida.
+Price, deposit, balance, steps, references, client notes and history on one page. Export the summary to PDF when the client asks.
 
-![Página de un proyecto](docs/screenshots/proyecto.png)
+![Project page](docs/screenshots/project.png)
 
-## Sabe cuánto vale tu hora
+## Know what your hour is worth
 
-Facturado frente a cobrado, clientes que más aportan, tiempos de entrega y tarifa real por hora. Exportable a CSV.
+Invoiced versus collected, your best clients, delivery times and real hourly rate. Exportable to CSV.
 
-![Analíticas](docs/screenshots/analiticas.png)
+![Analytics](docs/screenshots/analytics.png)
 
-## Convierte archivos sin subirlos a ningún sitio
+## Convert files without uploading them anywhere
 
-Conversor integrado con barra de progreso e historial de 7 días.
+A built-in converter with a progress bar and a 7-day history.
 
-| Tipo | De | A |
+| Type | From | To |
 |---|---|---|
-| Imágenes | PNG, JPG, WebP, SVG, GIF | JPG, PNG, WebP, AVIF, MP4 |
-| Documentos | PDF, DOCX, DOC, XLSX, CSV, JSON, PPTX, TXT, RTF, ODT | PDF, DOCX, TXT, HTML, Markdown, XLSX, CSV, JSON, PNG |
+| Images | PNG, JPG, WebP, SVG, GIF | JPG, PNG, WebP, AVIF, MP4 |
+| Documents | PDF, DOCX, DOC, XLSX, CSV, JSON, PPTX, TXT, RTF, ODT | PDF, DOCX, TXT, HTML, Markdown, XLSX, CSV, JSON, PNG |
 | Audio | MP3, M4A | MP3, WAV, OGG, AAC, FLAC |
 | 3D | FBX, OBJ | GLB, GLTF, OBJ, FBX, STL |
 
-![Conversor de archivos](docs/screenshots/herramientas.png)
+![File converter](docs/screenshots/tools.png)
 
-Algunas conversiones usan programas gratuitos que se instalan aparte: [FFmpeg](https://ffmpeg.org) (imágenes, audio y video), [LibreOffice](https://www.libreoffice.org) (documentos de oficina) y [Blender](https://www.blender.org) (3D). La app te avisa cuál falta. Desde PDF a DOCX o HTML se conserva el texto, no el diseño.
+Some conversions use free programs installed separately: [FFmpeg](https://ffmpeg.org) (images, audio and video), [LibreOffice](https://www.libreoffice.org) (office documents) and [Blender](https://www.blender.org) (3D). The app tells you which one is missing. PDF to DOCX or HTML keeps the text, not the layout.
 
-## Y además
+## And more
 
-- **Modo Enfoque** que registra el tiempo en cada proyecto.
-- **Captura rápida** desde cualquier programa con `Ctrl+Shift+Space`.
-- **Recordatorios** de entregas y de actualizaciones pendientes al cliente.
-- **Copias de seguridad** diarias y papelera de 30 días.
-- **Tu fondo, tu estilo:** interfaz de vidrio, tema claro u oscuro y animaciones ajustables.
-- **Español e inglés.**
-- **Asistentes de IA:** servidor [MCP](mcp-server/README.md) para consultar y crear proyectos.
+- **Focus mode** that logs time on each project.
+- **Quick capture** from any program with `Ctrl+Shift+Space`.
+- **Reminders** for deliveries and overdue client updates.
+- **Daily backups** and a 30-day trash.
+- **Your wallpaper, your style:** glass interface, light or dark theme and adjustable animations.
+- **English and Spanish.**
+- **AI assistants:** an [MCP server](mcp-server/README.md) to query and create projects.
 
-## Empieza en un minuto
+## Get started in a minute
 
-1. Descarga el instalador `.exe` desde [la última versión](https://github.com/StevanOrtiz/commission-suite/releases/latest).
-2. Ejecútalo. Windows puede mostrar un aviso de SmartScreen porque el instalador no tiene certificado de Microsoft: **Más información → Ejecutar de todas formas**.
-3. Crea tu primer proyecto.
+1. Download the `.exe` installer from the [latest release](https://github.com/StevanOrtiz/KANMI/releases/latest).
+2. Run it. Windows may show a SmartScreen warning because the installer has no Microsoft certificate: **More info → Run anyway**.
+3. Create your first project.
 
 ---
 
 <details>
-<summary><b>Para desarrolladores</b></summary>
+<summary><b>For developers</b></summary>
 
-Tauri 2, React 19, TypeScript y SQLite. Necesitas Node 24 y Rust estable.
+Tauri 2, React 19, TypeScript and SQLite. You need Node 24 and stable Rust.
 
 ```bash
 npm ci
@@ -87,6 +88,6 @@ npm test && npm run test:e2e
 
 </details>
 
-## Licencia
+## License
 
-Código abierto bajo la [licencia MIT](LICENSE).
+Open source under the [MIT license](LICENSE).

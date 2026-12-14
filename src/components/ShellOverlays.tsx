@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/Overlay";
 import { api } from "@/lib/api";
 import { isTauri, onBackend } from "@/lib/platform";
 
-const SPLASH_KEY = "commission-suite-splash-shown";
+const SPLASH_KEY = "kanmi-splash-shown";
 const SPLASH_MS = 1500;
 
 /** Only on the first open of the session, and never for longer than 1.5 s. */
@@ -37,7 +37,7 @@ export function BootSplash() {
             animate={{ scale: [0.8, 1.1, 0.8] }}
             transition={{ duration: 1.2, repeat: Infinity }}
           />
-          <p className="text-sm font-semibold uppercase tracking-[0.35em]">Commission Suite</p>
+          <p className="text-sm font-semibold uppercase tracking-[0.35em]">KANMI</p>
           <Button variant="ghost" onClick={() => setVisible(false)} autoFocus>
             {t("Saltar")}
           </Button>

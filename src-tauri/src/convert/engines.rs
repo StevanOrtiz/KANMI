@@ -184,7 +184,7 @@ fn ffmpeg(exe: &Path, input: &Path, to: &str, out: &Path, progress: Progress) ->
 fn office(exe: &Path, input: &Path, to: &str, out: &Path) -> AppResult<()> {
     let dir = out.parent().expect("job folder");
     // A private profile works even while the user has LibreOffice open.
-    let profile = std::env::temp_dir().join("commission-suite-office");
+    let profile = std::env::temp_dir().join("kanmi-office");
     let filter = match to {
         "txt" => "txt:Text (encoded):UTF8",
         other => other,

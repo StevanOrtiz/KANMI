@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Commission Suite MCP server: lets an AI read project context and create
+// KANMI MCP server: lets an AI read project context and create
 // fully-specified projects (tasks, dates, references) in the app's SQLite DB.
 // Talks to the same data.db the Tauri app uses. The app owns the schema: this
 // server only reads and writes it, and business rules come from shared/rules.json.
@@ -12,12 +12,13 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 
 const DATA_DIR =
+  process.env.KANMI_DATA ||
   process.env.COMMISSION_SUITE_DATA ||
   path.join(process.env.APPDATA || "", "com.darpa.commissionsuite");
 const DB_PATH = path.join(DATA_DIR, "data.db");
 
 if (!fs.existsSync(DB_PATH)) {
-  console.error(`Commission Suite DB not found at ${DB_PATH}. Open the app once, or set COMMISSION_SUITE_DATA.`);
+  console.error(`KANMI DB not found at ${DB_PATH}. Open the app once, or set COMMISSION_SUITE_DATA.`);
   process.exit(1);
 }
 
@@ -29,7 +30,7 @@ db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
 
 const { user_version: version } = db.prepare("PRAGMA user_version").get();
 if (version < SCHEMA_VERSION) {
-  console.error("This database is from an older Commission Suite. Open the app (0.3.0 or newer) once first.");
+  console.error("This database is from an older KANMI. Open the app (0.3.0 or newer) once first.");
   process.exit(1);
 }
 db.exec("PRAGMA journal_mode = WAL;");
@@ -179,7 +180,7 @@ function fullProject(id) {
 
 // ---- server --------------------------------------------------------------
 
-const server = new McpServer({ name: "commission-suite", version: "0.3.0" });
+const server = new McpServer({ name: "kanmi", version: "0.3.0" });
 
 server.registerTool(
   "get_overview",

@@ -16,8 +16,25 @@ pub struct Background {
 pub fn backgrounds_dir() -> PathBuf {
     let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
     Path::new(&format!("{drive}\\"))
-        .join("CommissionSuite")
+        .join("KANMI")
         .join("Fondos")
+}
+
+/// Moves the folder used when the app was called "Commission Suite".
+pub fn adopt_old_folder(dir: &Path) {
+    let Some(root) = dir.parent().and_then(Path::parent) else {
+        return;
+    };
+    let old = root.join("CommissionSuite").join("Fondos");
+    if old.is_dir() && !dir.exists() {
+        let moved = dir
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::rename(&old, dir));
+        if let Err(e) = moved {
+            tracing::warn!("old wallpaper folder: {e}");
+        }
+    }
 }
 
 fn is_image(path: &Path) -> bool {

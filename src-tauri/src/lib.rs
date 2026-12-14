@@ -51,6 +51,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     // Wallpapers live outside the app data folder, so allow them explicitly.
     let wallpapers = commands::backgrounds::backgrounds_dir();
+    commands::backgrounds::adopt_old_folder(&wallpapers);
     if let Err(e) = std::fs::create_dir_all(&wallpapers) {
         tracing::warn!("wallpaper folder: {e}");
     }
@@ -73,7 +74,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("{e}");
     }
 
-    let show_item = MenuItem::with_id(app, "show", "Abrir Commission Suite", true, None::<&str>)?;
+    let show_item = MenuItem::with_id(app, "show", "Abrir KANMI", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
     let tray_menu = i18n::TrayMenu {

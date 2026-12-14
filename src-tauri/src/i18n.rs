@@ -11,11 +11,9 @@ pub struct TrayMenu {
 
 impl TrayMenu {
     pub fn translate(&self, english: bool) {
-        let _ = self.show.set_text(pick(
-            english,
-            "Abrir Commission Suite",
-            "Open Commission Suite",
-        ));
+        let _ = self
+            .show
+            .set_text(pick(english, "Abrir KANMI", "Open KANMI"));
         let _ = self.quit.set_text(pick(english, "Salir", "Quit"));
     }
 }

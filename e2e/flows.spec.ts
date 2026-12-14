@@ -6,7 +6,7 @@ const shot = (page: Page, name: string) =>
     : Promise.resolve();
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem("commission-suite-splash-shown", "1"));
+  await page.addInitScript(() => sessionStorage.setItem("kanmi-splash-shown", "1"));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Inicio" })).toBeVisible();
 });

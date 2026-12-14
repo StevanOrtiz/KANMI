@@ -196,10 +196,9 @@ impl Drop for Extracted {
 }
 
 fn extract(path: &Path) -> AppResult<Extracted> {
-    let invalid = || AppError::Validation("El archivo no es un backup de Commission Suite.".into());
+    let invalid = || AppError::Validation("El archivo no es un backup de KANMI.".into());
     let mut archive = zip::ZipArchive::new(std::fs::File::open(path)?).map_err(|_| invalid())?;
-    let dir =
-        std::env::temp_dir().join(format!("commission-suite-restore-{}", crate::db::new_id()));
+    let dir = std::env::temp_dir().join(format!("kanmi-restore-{}", crate::db::new_id()));
     std::fs::create_dir_all(&dir)?;
     archive.extract(&dir)?;
     let json = std::fs::read_to_string(dir.join("data.json")).map_err(|_| invalid())?;

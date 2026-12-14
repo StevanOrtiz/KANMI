@@ -63,7 +63,7 @@ export const useNavStore = create<NavState>()(
       openEditor: (editor) => set({ editor }),
     }),
     {
-      name: "commission-suite-nav",
+      name: "kanmi-nav",
       partialize: ({ section, view, projectId }) => ({ section, view, projectId }),
     },
   ),

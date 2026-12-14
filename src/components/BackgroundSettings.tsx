@@ -38,7 +38,7 @@ export function Backgrounds() {
       <CardTitle>{t("Fondo")}</CardTitle>
       <p className="text-xs text-text-muted">
         {t(
-          "Las imágenes se copian a C:\\CommissionSuite\\Fondos. Podés agregar o quitar archivos ahí mismo.",
+          "Las imágenes se copian a C:\\KANMI\\Fondos. Podés agregar o quitar archivos ahí mismo.",
         )}
       </p>
       <input

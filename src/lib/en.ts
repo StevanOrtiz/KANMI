@@ -46,8 +46,8 @@ export const EN: Record<string, string> = {
   // Wallpaper
   Imágenes: "Images",
   Fondo: "Wallpaper",
-  "Las imágenes se copian a C:\\CommissionSuite\\Fondos. Podés agregar o quitar archivos ahí mismo.":
-    "Images are copied to C:\\CommissionSuite\\Fondos. You can add or remove files there too.",
+  "Las imágenes se copian a C:\\KANMI\\Fondos. Podés agregar o quitar archivos ahí mismo.":
+    "Images are copied to C:\\KANMI\\Fondos. You can add or remove files there too.",
   "Sin imagen": "No image",
   "Usar {0}": "Use {0}",
   "Borrar {0}": "Delete {0}",
@@ -456,7 +456,7 @@ export const EN: Record<string, string> = {
   "Backup dañado: fila inválida en {0}.": "Damaged backup: invalid row in {0}.",
   "Backup dañado o de una versión más nueva: columna desconocida “{0}” en {1}.":
     "Damaged or newer backup: unknown column “{0}” in {1}.",
-  "El archivo no es un backup de Commission Suite.": "Not a Commission Suite backup.",
+  "El archivo no es un backup de KANMI.": "Not a KANMI backup.",
   "El backup es de una versión más nueva de la app.": "The backup is from a newer version.",
   "Escribí el nombre del paso.": "Enter the step name.",
   "La plantilla necesita nombre y al menos un paso.":
