@@ -86,3 +86,7 @@ npm test && npm run test:e2e
 ```
 
 </details>
+
+## Licencia
+
+Código abierto bajo la [licencia MIT](LICENSE).
