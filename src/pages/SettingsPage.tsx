@@ -1,5 +1,7 @@
+import { t, translate } from "@/lib/i18n";
 import { useState } from "react";
 import { open as pickFile, save } from "@tauri-apps/plugin-dialog";
+import { Backgrounds } from "@/components/BackgroundSettings";
 import { Button } from "@/components/ui/Button";
 import { Card, CardTitle, EmptyState } from "@/components/ui/Card";
 import { Field, Segmented, Select, TextArea, TextInput, Toggle } from "@/components/ui/Field";
@@ -47,24 +49,27 @@ function General() {
   const { prefs, set } = usePrefsStore();
   const info = useAsync(() => api.app.info(), []);
   return (
-    <Group title="General">
-      <Row label="Idioma y formato" hint="Cómo se muestran fechas y números">
+    <Group title={t("General")}>
+      <Row label={t("Idioma y formato")} hint={t("Cómo se muestran fechas y números")}>
         <Select
-          aria-label="Idioma y formato"
+          aria-label={t("Idioma y formato")}
           className="w-64"
           value={prefs["general.locale"]}
           onChange={(e) => set("general.locale", e.target.value)}
         >
           {LOCALES.map((l) => (
             <option key={l.value} value={l.value}>
-              {l.label}
+              {t(l.label)}
             </option>
           ))}
         </Select>
       </Row>
-      <Row label="Moneda base" hint="Los totales se convierten con la tasa de cada proyecto">
+      <Row
+        label={t("Moneda base")}
+        hint={t("Los totales se convierten con la tasa de cada proyecto")}
+      >
         <Select
-          aria-label="Moneda base"
+          aria-label={t("Moneda base")}
           className="w-32"
           value={prefs["general.currency"]}
           onChange={(e) => set("general.currency", e.target.value)}
@@ -74,38 +79,38 @@ function General() {
           ))}
         </Select>
       </Row>
-      <Row label="Abrir al arrancar Windows">
+      <Row label={t("Abrir al arrancar Windows")}>
         <Toggle
-          label="Abrir al arrancar Windows"
+          label={t("Abrir al arrancar Windows")}
           checked={info.data?.autostart ?? false}
           onChange={(v) => void api.app.setAutostart(v).then(info.retry, () => {})}
         />
       </Row>
-      <Row label="Tema">
+      <Row label={t("Tema")}>
         <Segmented<Prefs["ui.theme"]>
           value={prefs["ui.theme"]}
           options={[
-            { value: "system", label: "Sistema" },
-            { value: "light", label: "Claro" },
-            { value: "dark", label: "Oscuro" },
+            { value: "system", label: t("Sistema") },
+            { value: "light", label: t("Claro") },
+            { value: "dark", label: t("Oscuro") },
           ]}
           onChange={(v) => set("ui.theme", v)}
         />
       </Row>
-      <Row label="Efectos de vidrio" hint="Desactivalos si la app se siente lenta">
+      <Row label={t("Efectos de vidrio")} hint={t("Desactivalos si la app se siente lenta")}>
         <Toggle
-          label="Efectos de vidrio"
+          label={t("Efectos de vidrio")}
           checked={prefs["ui.glass"] === "true"}
           onChange={(v) => set("ui.glass", v ? "true" : "false")}
         />
       </Row>
-      <Row label="Animaciones">
+      <Row label={t("Animaciones")}>
         <Segmented<Prefs["ui.animation_intensity"]>
           value={prefs["ui.animation_intensity"]}
           options={[
-            { value: "full", label: "Completas" },
-            { value: "reduced", label: "Reducidas" },
-            { value: "off", label: "Apagadas" },
+            { value: "full", label: t("Completas") },
+            { value: "reduced", label: t("Reducidas") },
+            { value: "off", label: t("Apagadas") },
           ]}
           onChange={(v) => set("ui.animation_intensity", v)}
         />
@@ -144,30 +149,30 @@ function Reminders() {
     </Field>
   );
   return (
-    <Group title="Recordatorios">
+    <Group title={t("Recordatorios")}>
       <Row
-        label="Recordatorios activados"
-        hint="Solo avisan si hay una entrega cerca o algo parado"
+        label={t("Recordatorios activados")}
+        hint={t("Solo avisan si hay una entrega cerca o algo parado")}
       >
         <Toggle
-          label="Recordatorios activados"
+          label={t("Recordatorios activados")}
           checked={value("reminders.enabled") === "true"}
           onChange={(v) => set("reminders.enabled", String(v))}
         />
       </Row>
       <div className="flex flex-wrap gap-3">
-        {number("reminders.days_before", "Entrega en menos de (días)", 0)}
-        {number("reminders.stale_hours", "Sin cambios hace (horas)", 1)}
-        {number("reminders.interval_minutes", "Frecuencia (minutos)", 1)}
+        {number("reminders.days_before", t("Entrega en menos de (días)"), 0)}
+        {number("reminders.stale_hours", t("Sin cambios hace (horas)"), 1)}
+        {number("reminders.interval_minutes", t("Frecuencia (minutos)"), 1)}
       </div>
-      <Row label="Sonido">
+      <Row label={t("Sonido")}>
         <Toggle
-          label="Sonido"
+          label={t("Sonido")}
           checked={value("reminders.sound_enabled") === "true"}
           onChange={(v) => set("reminders.sound_enabled", String(v))}
         />
       </Row>
-      <Field label="Volumen">
+      <Field label={t("Volumen")}>
         <input
           type="range"
           min={0}
@@ -179,14 +184,14 @@ function Reminders() {
         />
       </Field>
       <div className="flex flex-wrap gap-3">
-        <Field label="No molestar desde" className="w-40">
+        <Field label={t("No molestar desde")} className="w-40">
           <TextInput
             type="time"
             value={value("reminders.dnd_start")}
             onChange={(e) => set("reminders.dnd_start", e.target.value)}
           />
         </Field>
-        <Field label="hasta" className="w-40">
+        <Field label={t("hasta")} className="w-40">
           <TextInput
             type="time"
             value={value("reminders.dnd_end")}
@@ -218,15 +223,16 @@ function Shortcuts() {
   const info = useAsync(() => api.app.info(), []);
   const [recording, setRecording] = useState(false);
   return (
-    <Group title="Atajos">
+    <Group title={t("Atajos")}>
       {info.data?.shortcutError && (
         <p role="alert" className="text-sm text-danger">
-          {info.data.shortcutError}. Elegí otra combinación.
+          {translate(info.data.shortcutError)}
+          {t(". Elegí otra combinación.")}
         </p>
       )}
-      <Row label="Captura rápida" hint="Funciona aunque la app esté minimizada">
+      <Row label={t("Captura rápida")} hint={t("Funciona aunque la app esté minimizada")}>
         <Button
-          aria-label="Cambiar atajo de captura rápida"
+          aria-label={t("Cambiar atajo de captura rápida")}
           onClick={() => setRecording(true)}
           onBlur={() => setRecording(false)}
           onKeyDown={(e) => {
@@ -237,16 +243,16 @@ function Shortcuts() {
             if (!shortcut) return;
             setRecording(false);
             void api.app.setShortcut(shortcut).then(() => {
-              toast.success(`Atajo cambiado a ${shortcut}`);
+              toast.success(t("Atajo cambiado a {0}", shortcut));
               info.retry();
             }, info.retry);
           }}
         >
-          {recording ? "Presioná la combinación..." : (info.data?.shortcut ?? "...")}
+          {recording ? t("Presioná la combinación...") : (info.data?.shortcut ?? "...")}
         </Button>
       </Row>
       <p className="text-xs text-text-muted">
-        Dentro de la app, presioná ? para ver todos los atajos.
+        {t("Dentro de la app, presioná ? para ver todos los atajos.")}
       </p>
     </Group>
   );
@@ -256,8 +262,12 @@ function Templates() {
   const { data: templates = [], retry } = useAsync(() => api.templates.list(), []);
   const [draft, setDraft] = useState<{ id: string; name: string; items: string } | null>(null);
 
-  const edit = (t?: ChecklistTemplate) =>
-    setDraft({ id: t?.id ?? "", name: t?.name ?? "", items: t?.items.join("\n") ?? "" });
+  const edit = (template?: ChecklistTemplate) =>
+    setDraft({
+      id: template?.id ?? "",
+      name: template?.name ?? "",
+      items: template?.items.join("\n") ?? "",
+    });
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -275,33 +285,36 @@ function Templates() {
     }
     setDraft(null);
     retry();
-    toast.success("Plantilla guardada");
+    toast.success(t("Plantilla guardada"));
   }
 
   return (
-    <Group title="Plantillas de checklist">
-      {templates.map((t) => (
-        <Row key={t.id} label={t.name} hint={t.items.join(" · ")}>
+    <Group title={t("Plantillas de checklist")}>
+      {templates.map((template) => (
+        <Row key={template.id} label={template.name} hint={template.items.join(" · ")}>
           <span className="flex gap-1">
-            <Button variant="ghost" onClick={() => edit(t)}>
-              Editar
+            <Button variant="ghost" onClick={() => edit(template)}>
+              {t("Editar")}
             </Button>
-            <Button variant="ghost" onClick={() => void api.templates.remove(t.id).then(retry)}>
-              Quitar
+            <Button
+              variant="ghost"
+              onClick={() => void api.templates.remove(template.id).then(retry)}
+            >
+              {t("Quitar")}
             </Button>
           </span>
         </Row>
       ))}
       {draft ? (
         <form onSubmit={submit} className="flex flex-col gap-3">
-          <Field label="Nombre">
+          <Field label={t("Nombre")}>
             <TextInput
               autoFocus
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             />
           </Field>
-          <Field label="Pasos (uno por línea)">
+          <Field label={t("Pasos (uno por línea)")}>
             <TextArea
               rows={6}
               value={draft.items}
@@ -310,16 +323,16 @@ function Templates() {
           </Field>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setDraft(null)}>
-              Cancelar
+              {t("Cancelar")}
             </Button>
             <Button type="submit" variant="primary">
-              Guardar plantilla
+              {t("Guardar plantilla")}
             </Button>
           </div>
         </form>
       ) : (
         <Button className="self-start" onClick={() => edit()}>
-          Nueva plantilla
+          {t("Nueva plantilla")}
         </Button>
       )}
     </Group>
@@ -333,29 +346,29 @@ function Trash() {
   const [purging, setPurging] = useState<Project | null>(null);
   const locale = useLocale();
   return (
-    <Group title="Papelera">
-      {trashed.length === 0 && <EmptyState title="La papelera está vacía." />}
+    <Group title={t("Papelera")}>
+      {trashed.length === 0 && <EmptyState title={t("La papelera está vacía.")} />}
       {trashed.map((p) => (
         <Row
           key={p.id}
           label={p.name}
-          hint={`Borrado el ${formatDate(p.deletedAt, locale)}. Se elimina a los 30 días.`}
+          hint={t("Borrado el {0}. Se elimina a los 30 días.", formatDate(p.deletedAt, locale))}
         >
           <span className="flex gap-1">
             <Button onClick={() => void api.projects.restore(p.id).then(refresh).then(retry)}>
-              Restaurar
+              {t("Restaurar")}
             </Button>
             <Button variant="ghost" onClick={() => setPurging(p)}>
-              Eliminar
+              {t("Eliminar")}
             </Button>
           </span>
         </Row>
       ))}
       <ConfirmDialog
         open={!!purging}
-        title={`¿Eliminar “${purging?.name}” para siempre?`}
-        body="Se borran el proyecto, sus pagos, pasos y referencias. No se puede deshacer."
-        confirmLabel="Eliminar para siempre"
+        title={t("¿Eliminar “{0}” para siempre?", purging?.name)}
+        body={t("Se borran el proyecto, sus pagos, pasos y referencias. No se puede deshacer.")}
+        confirmLabel={t("Eliminar para siempre")}
         onConfirm={async () => {
           await api.projects.purge(purging!.id);
           await refresh();
@@ -374,48 +387,53 @@ function Data() {
   async function exportBackup() {
     const path = await save({
       defaultPath: `commission-suite-backup-${toDateString(new Date())}.zip`,
-      filters: [{ name: "Backup", extensions: ["zip"] }],
+      filters: [{ name: t("Backup"), extensions: ["zip"] }],
     });
     if (!path) return;
     await api.backup.export(path);
-    toast.success("Backup guardado");
+    toast.success(t("Backup guardado"));
   }
 
   async function pickBackup() {
-    const path = await pickFile({ filters: [{ name: "Backup", extensions: ["zip"] }] });
+    const path = await pickFile({ filters: [{ name: t("Backup"), extensions: ["zip"] }] });
     if (typeof path !== "string") return;
     setRestore({ path, preview: await api.backup.preview(path) });
   }
 
   return (
-    <Group title="Datos">
+    <Group title={t("Datos")}>
       <p className="text-xs text-text-muted">
-        Se guarda un backup automático por día (se conservan los últimos 14). Antes de restaurar
-        también se guarda una copia del estado actual.
+        {t(
+          "Se guarda un backup automático por día (se conservan los últimos 14). Antes de restaurar también se guarda una copia del estado actual.",
+        )}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button disabled={!isTauri} onClick={() => void exportBackup().catch(() => {})}>
-          Descargar backup
+          {t("Descargar backup")}
         </Button>
         <Button disabled={!isTauri} onClick={() => void pickBackup().catch(() => {})}>
-          Restaurar backup
+          {t("Restaurar backup")}
         </Button>
         <Button disabled={!isTauri} onClick={() => void api.app.openLogs().catch(() => {})}>
-          Abrir carpeta de logs
+          {t("Abrir carpeta de logs")}
         </Button>
       </div>
       <ConfirmDialog
         open={!!restore}
-        title="¿Restaurar este backup?"
+        title={t("¿Restaurar este backup?")}
         body={
           restore
-            ? `Backup del ${formatDate(restore.preview.exportedAt, locale)} con ${restore.preview.projects} proyectos. Reemplaza tus datos actuales.`
+            ? t(
+                "Backup del {0} con {1} proyectos. Reemplaza tus datos actuales.",
+                formatDate(restore.preview.exportedAt, locale),
+                restore.preview.projects,
+              )
             : ""
         }
-        confirmLabel="Sí, restaurar"
+        confirmLabel={t("Sí, restaurar")}
         onConfirm={async () => {
           await api.backup.import(restore!.path);
-          toast.success("Backup restaurado. Recargando...");
+          toast.success(t("Backup restaurado. Recargando..."));
           setTimeout(() => window.location.reload(), 1200);
         }}
         onClose={() => setRestore(null)}
@@ -432,9 +450,9 @@ function About() {
     setChecking(true);
     try {
       const version = await api.app.checkUpdate();
-      if (!version) toast.success("Ya tenés la última versión");
+      if (!version) toast.success(t("Ya tenés la última versión"));
       else {
-        toast.success(`Hay una versión nueva: ${version}`, { duration: 15_000 });
+        toast.success(t("Hay una versión nueva: {0}", version), { duration: 15_000 });
         setAvailable(version);
       }
     } catch {
@@ -446,15 +464,15 @@ function About() {
   const [available, setAvailable] = useState<string | null>(null);
 
   return (
-    <Group title="Acerca de">
-      <Row label="Commission Suite" hint={`Versión ${info.data?.version ?? "..."}`}>
+    <Group title={t("Acerca de")}>
+      <Row label="Commission Suite" hint={t("Versión {0}", info.data?.version ?? "...")}>
         {available ? (
           <Button variant="primary" onClick={() => void api.app.installUpdate().catch(() => {})}>
-            Instalar {available}
+            {t("Instalar")} {available}
           </Button>
         ) : (
           <Button disabled={checking} onClick={() => void check()}>
-            {checking ? "Buscando..." : "Buscar actualizaciones"}
+            {checking ? t("Buscando...") : t("Buscar actualizaciones")}
           </Button>
         )}
       </Row>
@@ -465,8 +483,9 @@ function About() {
 export function SettingsPage() {
   return (
     <div className="flex flex-col gap-4 p-6">
-      <h2 className="text-lg font-semibold">Ajustes</h2>
+      <h2 className="text-lg font-semibold">{t("Ajustes")}</h2>
       <General />
+      <Backgrounds />
       <Reminders />
       <Shortcuts />
       <Templates />

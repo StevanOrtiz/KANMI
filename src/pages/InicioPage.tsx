@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { InboxCard } from "@/components/InboxCard";
 import { DueIndicator } from "@/components/DueIndicator";
 import { Button } from "@/components/ui/Button";
@@ -33,19 +34,22 @@ export function InicioPage() {
   return (
     <div className="flex flex-col gap-4 p-6">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-lg font-semibold">Inicio</h2>
-        <span className="text-xs text-text-muted">Racha de updates: {streak.data ?? 0}/7 días</span>
+        <h2 className="text-lg font-semibold">{t("Inicio")}</h2>
+        <span className="text-xs text-text-muted">
+          {t("Racha de updates:")} {streak.data ?? 0}
+          {t("/7 días")}
+        </span>
       </div>
 
       <Card>
-        <CardTitle>Para hoy</CardTitle>
+        <CardTitle>{t("Para hoy")}</CardTitle>
         {items.length === 0 ? (
           <EmptyState
-            title={loaded ? "Nada urgente. Todo al día." : "Cargando..."}
+            title={loaded ? t("Nada urgente. Todo al día.") : t("Cargando...")}
             action={
               loaded && projects.length === 0 ? (
                 <Button variant="primary" onClick={() => openEditor("new")}>
-                  Crear el primer proyecto
+                  {t("Crear el primer proyecto")}
                 </Button>
               ) : undefined
             }
@@ -73,16 +77,16 @@ export function InicioPage() {
                 )}
                 {item.kind === "step" && (
                   <Button onClick={() => void api.checklist.toggle(item.stepId!).then(refresh)}>
-                    Marcar hecho
+                    {t("Marcar hecho")}
                   </Button>
                 )}
                 {item.kind === "update" && (
                   <Button onClick={() => void markClientUpdateSent(item.project.id)}>
-                    Envié update
+                    {t("Envié update")}
                   </Button>
                 )}
                 {item.kind === "delivery" && (
-                  <Button onClick={() => openProject(item.project.id)}>Abrir</Button>
+                  <Button onClick={() => openProject(item.project.id)}>{t("Abrir")}</Button>
                 )}
               </li>
             ))}
@@ -92,11 +96,11 @@ export function InicioPage() {
 
       <div className="grid grid-cols-2 gap-4">
         <KpiCard
-          label="Cobrado este mes"
+          label={t("Cobrado este mes")}
           value={money(summary.data?.collectedThisMonth ?? 0)}
           tone="success"
         />
-        <KpiCard label="Pendiente por cobrar" value={money(summary.data?.pending ?? 0)} />
+        <KpiCard label={t("Pendiente por cobrar")} value={money(summary.data?.pending ?? 0)} />
       </div>
 
       <InboxCard />

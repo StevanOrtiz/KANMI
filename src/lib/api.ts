@@ -6,6 +6,9 @@ import type {
   Activity,
   Analytics,
   AppInfo,
+  Background,
+  Conversion,
+  ConversionTarget,
   BackupPreview,
   ChecklistItem,
   ChecklistTemplate,
@@ -145,6 +148,21 @@ const tauriApi = {
     logError: (message: string) => invoke<void>("log_error", { message }).catch(() => {}),
     checkUpdate: () => call<string | null>("check_update"),
     installUpdate: () => call<void>("install_update"),
+  },
+  converter: {
+    targets: (extension: string) => call<ConversionTarget[]>("converter_targets", { extension }),
+    convert: (job: string, inputPath: string, to: string) =>
+      call<Conversion>("convert_file", { job, inputPath, to }),
+    list: () => call<Conversion[]>("list_conversions"),
+    save: (id: string, targetPath: string) => call<void>("save_conversion", { id, targetPath }),
+    remove: (id: string) => call<void>("delete_conversion", { id }),
+    clear: () => call<void>("clear_conversions"),
+  },
+  backgrounds: {
+    list: () => call<Background[]>("list_backgrounds"),
+    add: (sourcePath: string) => call<Background>("add_background", { sourcePath }),
+    remove: (name: string) => call<void>("delete_background", { name }),
+    openFolder: () => call<void>("open_backgrounds_folder"),
   },
   backup: {
     export: (destinationPath: string) => call<string>("export_backup", { destinationPath }),

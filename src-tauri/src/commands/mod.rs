@@ -1,4 +1,5 @@
 pub mod analytics;
+pub mod backgrounds;
 pub mod backup;
 pub mod checklist;
 pub mod data;

@@ -1,3 +1,5 @@
+import { t } from "@/lib/i18n";
+import { useId } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/cn";
 
@@ -24,7 +26,7 @@ export function Field({
       </label>
       {error && (
         <p role="alert" className="mt-1 text-xs text-danger">
-          {error}
+          {t(error)}
         </p>
       )}
     </div>
@@ -64,11 +66,7 @@ export function Toggle({
         checked ? "justify-end bg-accent" : "justify-start bg-bg-4",
       )}
     >
-      <motion.span
-        layout
-        transition={{ type: "spring", stiffness: 400, damping: 32 }}
-        className="h-5 w-5 rounded-full bg-white shadow"
-      />
+      <motion.span layout className="h-5 w-5 rounded-full bg-white shadow" />
     </button>
   );
 }
@@ -83,6 +81,7 @@ export function Segmented<T extends string>({
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
 }) {
+  const pill = useId();
   return (
     <div className="inline-flex flex-wrap gap-0.5 rounded-lg border border-bg-3 bg-bg-2 p-0.5">
       {options.map((o) => (
@@ -92,11 +91,14 @@ export function Segmented<T extends string>({
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-            value === o.value ? "bg-accent text-white" : "text-text-muted hover:text-text-primary",
+            "relative cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium",
+            value === o.value ? "text-white" : "text-text-muted hover:text-text-primary",
           )}
         >
-          {o.label}
+          {value === o.value && (
+            <motion.span layoutId={pill} className="absolute inset-0 rounded-md bg-accent" />
+          )}
+          <span className="relative">{t(o.label)}</span>
         </button>
       ))}
     </div>

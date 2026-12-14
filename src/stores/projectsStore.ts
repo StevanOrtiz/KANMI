@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { create } from "zustand";
 import { api } from "@/lib/api";
 import { toast } from "@/stores/toastStore";
@@ -57,7 +58,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => {
       const name = get().projects.find((p) => p.id === id)?.name;
       await api.projects.remove(id);
       await get().refresh();
-      toast.success(`Proyecto “${name}” borrado`, {
+      toast.success(t("Proyecto “{0}” borrado", name), {
         duration: 10_000,
         undo: () => void api.projects.restore(id).then(get().refresh),
       });

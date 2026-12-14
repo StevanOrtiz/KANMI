@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 /** Right-hand drawer used to create and to edit a project. */
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -128,11 +129,11 @@ export function ProjectEditor() {
         const created = await create(form, templateId || null);
         openEditor(null);
         openProject(created.id);
-        toast.success("Proyecto creado");
+        toast.success(t("Proyecto creado"));
       } else if (target) {
         await update(target, form);
         openEditor(null);
-        toast.success("Cambios guardados");
+        toast.success(t("Cambios guardados"));
       }
     } catch {
       /* the toast explains; the drawer keeps what was typed */
@@ -146,27 +147,31 @@ export function ProjectEditor() {
 
   return (
     <>
-      <Drawer open={open} onClose={close} label={creating ? "Nuevo proyecto" : "Editar proyecto"}>
+      <Drawer
+        open={open}
+        onClose={close}
+        label={creating ? t("Nuevo proyecto") : t("Editar proyecto")}
+      >
         <h2 className="px-5 pt-5 text-base font-semibold">
-          {creating ? "Nuevo proyecto" : "Editar proyecto"}
+          {creating ? t("Nuevo proyecto") : t("Editar proyecto")}
         </h2>
         <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
           <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-5">
-            <Section title="Básico">
-              <Field label="Nombre" error={errors.name}>
+            <Section title={t("Básico")}>
+              <Field label={t("Nombre")} error={errors.name}>
                 <TextInput
                   autoFocus
                   value={form.name}
                   onChange={(e) => set("name", e.target.value)}
-                  placeholder="Isla Volcánica"
+                  placeholder={t("Isla Volcánica")}
                 />
               </Field>
-              <Field label="Cliente" error={errors.client}>
+              <Field label={t("Cliente")} error={errors.client}>
                 <TextInput
                   list="client-names"
                   value={form.client}
                   onChange={(e) => set("client", e.target.value)}
-                  placeholder="@usuario"
+                  placeholder={t("@usuario")}
                 />
               </Field>
               <datalist id="client-names">
@@ -175,35 +180,35 @@ export function ProjectEditor() {
                 ))}
               </datalist>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Estado">
+                <Field label={t("Estado")}>
                   <Select
                     value={form.status}
                     onChange={(e) => set("status", e.target.value as ProjectInput["status"])}
                   >
                     {statuses.map((s) => (
                       <option key={s} value={s}>
-                        {STATUS_LABELS[s]}
+                        {t(STATUS_LABELS[s])}
                       </option>
                     ))}
                   </Select>
                 </Field>
-                <Field label="Prioridad">
+                <Field label={t("Prioridad")}>
                   <Select
                     value={form.priority}
                     onChange={(e) => set("priority", e.target.value as ProjectInput["priority"])}
                   >
                     {Object.entries(PRIORITY_LABELS).map(([v, l]) => (
                       <option key={v} value={v}>
-                        {l}
+                        {t(l)}
                       </option>
                     ))}
                   </Select>
                 </Field>
               </div>
               {creating && templates.length > 0 && (
-                <Field label="Plantilla de pasos">
+                <Field label={t("Plantilla de pasos")}>
                   <Select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-                    <option value="">Por defecto</option>
+                    <option value="">{t("Por defecto")}</option>
                     {templates.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
@@ -214,23 +219,23 @@ export function ProjectEditor() {
               )}
             </Section>
 
-            <Section title="Fechas">
+            <Section title={t("Fechas")}>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Entrega estimada" error={errors.estimatedDeliveryDate}>
+                <Field label={t("Entrega estimada")} error={errors.estimatedDeliveryDate}>
                   <TextInput
                     type="date"
                     value={form.estimatedDeliveryDate ?? ""}
                     onChange={(e) => set("estimatedDeliveryDate", e.target.value || null)}
                   />
                 </Field>
-                <Field label="Update al cliente cada">
+                <Field label={t("Update al cliente cada")}>
                   <Select
                     value={form.clientUpdateIntervalDays}
                     onChange={(e) => set("clientUpdateIntervalDays", Number(e.target.value))}
                   >
                     {RULES.updateIntervals.map((d) => (
                       <option key={d} value={d}>
-                        {d} días
+                        {d} {t("días")}
                       </option>
                     ))}
                   </Select>
@@ -238,9 +243,9 @@ export function ProjectEditor() {
               </div>
             </Section>
 
-            <Section title="Dinero">
+            <Section title={t("Dinero")}>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Precio total" error={errors.totalPrice}>
+                <Field label={t("Precio total")} error={errors.totalPrice}>
                   <TextInput
                     type="number"
                     min={0}
@@ -249,14 +254,14 @@ export function ProjectEditor() {
                     onChange={(e) => set("totalPrice", Number(e.target.value))}
                   />
                 </Field>
-                <Field label="Moneda">
+                <Field label={t("Moneda")}>
                   <Select value={form.currency} onChange={(e) => set("currency", e.target.value)}>
                     {CURRENCIES.map((c) => (
                       <option key={c}>{c}</option>
                     ))}
                   </Select>
                 </Field>
-                <Field label="Anticipo (%)" error={errors.upfrontPercent}>
+                <Field label={t("Anticipo (%)")} error={errors.upfrontPercent}>
                   <TextInput
                     type="number"
                     min={0}
@@ -267,7 +272,7 @@ export function ProjectEditor() {
                 </Field>
                 {form.currency !== baseCurrency && (
                   <Field
-                    label={`1 ${form.currency} en ${baseCurrency}`}
+                    label={t("1 {0} en {1}", form.currency, baseCurrency)}
                     error={errors.exchangeRate}
                   >
                     <TextInput
@@ -281,13 +286,14 @@ export function ProjectEditor() {
                 )}
               </div>
               <p className="text-xs text-text-muted">
-                Anticipo: {money((form.totalPrice * form.upfrontPercent) / 100, form.currency)}
+                {t("Anticipo:")}{" "}
+                {money((form.totalPrice * form.upfrontPercent) / 100, form.currency)}
               </p>
             </Section>
 
-            <Section title="Detalles">
+            <Section title={t("Detalles")}>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Dificultad" error={errors.difficulty}>
+                <Field label={t("Dificultad")} error={errors.difficulty}>
                   <Select
                     value={form.difficulty}
                     onChange={(e) =>
@@ -296,44 +302,44 @@ export function ProjectEditor() {
                   >
                     {Object.entries(DIFFICULTY_LABELS).map(([v, l]) => (
                       <option key={v} value={v}>
-                        {l}
+                        {t(l)}
                       </option>
                     ))}
                   </Select>
                 </Field>
-                <Field label="Tamaño">
+                <Field label={t("Tamaño")}>
                   <Select
                     value={form.size}
                     onChange={(e) => set("size", e.target.value as ProjectInput["size"])}
                   >
                     {Object.entries(SIZE_LABELS).map(([v, l]) => (
                       <option key={v} value={v}>
-                        {l}
+                        {t(l)}
                       </option>
                     ))}
                   </Select>
                 </Field>
-                <Field label="Tipo de trabajo">
+                <Field label={t("Tipo de trabajo")}>
                   <TextInput
                     value={form.mapType}
                     onChange={(e) => set("mapType", e.target.value)}
                   />
                 </Field>
-                <Field label="Estilo visual">
+                <Field label={t("Estilo visual")}>
                   <TextInput
                     value={form.visualStyle}
                     onChange={(e) => set("visualStyle", e.target.value)}
                   />
                 </Field>
               </div>
-              <Field label="Contacto / forma de pago">
+              <Field label={t("Contacto / forma de pago")}>
                 <TextInput
                   value={form.clientContact ?? ""}
                   onChange={(e) => set("clientContact", e.target.value || null)}
-                  placeholder="Discord, PayPal, etc."
+                  placeholder={t("Discord, PayPal, etc.")}
                 />
               </Field>
-              <Field label="Notas">
+              <Field label={t("Notas")}>
                 <TextArea
                   rows={4}
                   value={form.shortDescription ?? ""}
@@ -344,19 +350,19 @@ export function ProjectEditor() {
           </div>
           <div className="flex justify-end gap-2 border-t border-bg-3 p-4">
             <Button variant="ghost" onClick={close}>
-              Cancelar
+              {t("Cancelar")}
             </Button>
             <Button type="submit" variant="primary" disabled={saving}>
-              {creating ? "Crear proyecto" : "Guardar"}
+              {creating ? t("Crear proyecto") : t("Guardar")}
             </Button>
           </div>
         </form>
       </Drawer>
       <ConfirmDialog
         open={discarding}
-        title="¿Descartar cambios?"
-        body="Lo que escribiste en este formulario se va a perder."
-        confirmLabel="Descartar"
+        title={t("¿Descartar cambios?")}
+        body={t("Lo que escribiste en este formulario se va a perder.")}
+        confirmLabel={t("Descartar")}
         onConfirm={() => openEditor(null)}
         onClose={() => setDiscarding(false)}
       />

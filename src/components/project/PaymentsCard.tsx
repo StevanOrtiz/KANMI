@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardTitle, EmptyState } from "@/components/ui/Card";
@@ -45,14 +46,14 @@ export function PaymentsCard({ project }: { project: Project }) {
     e.preventDefault();
     if (!form) return;
     const amount = Number(form.amount);
-    if (!(amount > 0)) return setError("Poné un monto mayor que 0");
+    if (!(amount > 0)) return setError(t("Poné un monto mayor que 0"));
     try {
       await api.payments.add({ ...form, amount, projectId: project.id });
     } catch {
       return;
     }
     setForm(null);
-    toast.success("Pago registrado");
+    toast.success(t("Pago registrado"));
     await refresh();
   }
 
@@ -61,18 +62,18 @@ export function PaymentsCard({ project }: { project: Project }) {
       <CardTitle
         action={
           <Button variant="ghost" className="no-print py-1 text-xs" onClick={start}>
-            + Registrar pago
+            {t("+ Registrar pago")}
           </Button>
         }
       >
-        Pagos
+        {t("Pagos")}
       </CardTitle>
       {payments.length === 0 ? (
         <EmptyState
-          title="Sin pagos todavía."
+          title={t("Sin pagos todavía.")}
           action={
             <Button className="no-print" onClick={start}>
-              Registrá el anticipo
+              {t("Registrá el anticipo")}
             </Button>
           }
         />
@@ -90,7 +91,7 @@ export function PaymentsCard({ project }: { project: Project }) {
               </div>
               <button
                 type="button"
-                aria-label="Borrar pago"
+                aria-label={t("Borrar pago")}
                 onClick={() => setRemoving(p)}
                 className="no-print cursor-pointer text-text-muted hover:text-danger"
               >
@@ -101,11 +102,11 @@ export function PaymentsCard({ project }: { project: Project }) {
         </ul>
       )}
 
-      <Modal open={!!form} onClose={() => setForm(null)} label="Registrar pago">
+      <Modal open={!!form} onClose={() => setForm(null)} label={t("Registrar pago")}>
         {form && (
           <form onSubmit={submit} noValidate className="flex flex-col gap-3">
-            <h3 className="text-base font-semibold">Registrar pago</h3>
-            <Field label={`Monto (${project.currency})`} error={error}>
+            <h3 className="text-base font-semibold">{t("Registrar pago")}</h3>
+            <Field label={t("Monto ({0})", project.currency)} error={error}>
               <TextInput
                 autoFocus
                 type="number"
@@ -114,21 +115,21 @@ export function PaymentsCard({ project }: { project: Project }) {
                 onChange={(e) => setForm({ ...form, amount: e.target.value })}
               />
             </Field>
-            <Field label="Fecha">
+            <Field label={t("Fecha")}>
               <TextInput
                 type="date"
                 value={form.paidAt}
                 onChange={(e) => setForm({ ...form, paidAt: e.target.value })}
               />
             </Field>
-            <Field label="Método">
+            <Field label={t("Método")}>
               <TextInput
-                placeholder="PayPal, transferencia..."
+                placeholder={t("PayPal, transferencia...")}
                 value={form.method}
                 onChange={(e) => setForm({ ...form, method: e.target.value })}
               />
             </Field>
-            <Field label="Nota">
+            <Field label={t("Nota")}>
               <TextInput
                 value={form.note}
                 onChange={(e) => setForm({ ...form, note: e.target.value })}
@@ -136,10 +137,10 @@ export function PaymentsCard({ project }: { project: Project }) {
             </Field>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setForm(null)}>
-                Cancelar
+                {t("Cancelar")}
               </Button>
               <Button type="submit" variant="primary">
-                Guardar pago
+                {t("Guardar pago")}
               </Button>
             </div>
           </form>
@@ -147,13 +148,17 @@ export function PaymentsCard({ project }: { project: Project }) {
       </Modal>
       <ConfirmDialog
         open={!!removing}
-        title="¿Borrar este pago?"
+        title={t("¿Borrar este pago?")}
         body={
           removing
-            ? `${money(removing.amount, removing.currency)} del ${formatDate(removing.paidAt, locale)}.`
+            ? t(
+                "{0} del {1}.",
+                money(removing.amount, removing.currency),
+                formatDate(removing.paidAt, locale),
+              )
             : ""
         }
-        confirmLabel="Borrar pago"
+        confirmLabel={t("Borrar pago")}
         onConfirm={async () => {
           await api.payments.remove(removing!.id);
           await refresh();

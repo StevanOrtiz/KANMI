@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { Badge } from "@/components/ui/Badge";
 import { Card, EmptyState } from "@/components/ui/Card";
 import { daysUntil, formatDate, toDateString } from "@/lib/dates";
@@ -39,7 +40,7 @@ export default function CalendarioView({
     ])
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  if (entries.length === 0) return <EmptyState title="No hay fechas próximas." />;
+  if (entries.length === 0) return <EmptyState title={t("No hay fechas próximas.")} />;
 
   return (
     <div className="flex flex-col gap-5">
@@ -49,7 +50,7 @@ export default function CalendarioView({
         return (
           <section key={title}>
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">
-              {title}
+              {t(title)}
             </h3>
             <div className="flex flex-col gap-2">
               {group.map((e) => (
@@ -65,7 +66,7 @@ export default function CalendarioView({
                       <span className="block text-xs text-text-muted">{e.project.client}</span>
                     </span>
                     <span className="flex items-center gap-2 text-xs text-text-secondary">
-                      <Badge tone={e.kind === "Entrega" ? "success" : "accent"}>{e.kind}</Badge>
+                      <Badge tone={e.kind === "Entrega" ? "success" : "accent"}>{t(e.kind)}</Badge>
                       {formatDate(e.date, locale, {
                         weekday: "short",
                         day: "2-digit",

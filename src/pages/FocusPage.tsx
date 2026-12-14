@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { formatClock } from "@/components/Sidebar";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -27,12 +28,12 @@ export function FocusPage() {
 
   return (
     <div className="flex flex-col items-center gap-4 p-6">
-      <h2 className="self-start text-lg font-semibold">Enfoque</h2>
+      <h2 className="self-start text-lg font-semibold">{t("Enfoque")}</h2>
       <Card className="flex w-full max-w-md flex-col items-center gap-5 p-6">
         <div className="flex w-full flex-col gap-3">
-          <Field label="Proyecto">
+          <Field label={t("Proyecto")}>
             <Select value={focus.projectId} onChange={(e) => focus.select(e.target.value)}>
-              <option value="">Sin proyecto</option>
+              <option value="">{t("Sin proyecto")}</option>
               {projects
                 .filter((p) => p.status !== "completed")
                 .map((p) => (
@@ -43,17 +44,17 @@ export function FocusPage() {
             </Select>
           </Field>
           {focus.projectId && (
-            <Field label="Paso">
+            <Field label={t("Paso")}>
               <Select
                 value={focus.stepId}
                 onChange={(e) => focus.select(focus.projectId, e.target.value)}
               >
-                <option value="">General</option>
+                <option value="">{t("General")}</option>
                 {(steps.data ?? [])
                   .filter((s) => !s.done)
                   .map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.label}
+                      {t(s.label)}
                     </option>
                   ))}
               </Select>
@@ -95,27 +96,28 @@ export function FocusPage() {
               {formatClock(total - elapsed)}
             </span>
             {focus.finished && (
-              <span className="mt-1 text-xs text-success">¡Sesión terminada!</span>
+              <span className="mt-1 text-xs text-success">{t("¡Sesión terminada!")}</span>
             )}
           </div>
         </div>
 
         <div className="flex gap-2">
           {running ? (
-            <Button onClick={focus.pause}>Pausar</Button>
+            <Button onClick={focus.pause}>{t("Pausar")}</Button>
           ) : (
             <Button variant="primary" onClick={focus.start}>
-              {focus.banked > 0 && !focus.finished ? "Continuar" : "Empezar"}
+              {focus.banked > 0 && !focus.finished ? t("Continuar") : t("Empezar")}
             </Button>
           )}
           <Button variant="ghost" onClick={focus.reset}>
-            Reiniciar
+            {t("Reiniciar")}
           </Button>
         </div>
       </Card>
       <p className="max-w-md text-center text-xs text-text-muted">
-        El tiempo se guarda en el proyecto al pausar o terminar. Podés cambiar de pantalla: el
-        temporizador sigue en el menú.
+        {t(
+          "El tiempo se guarda en el proyecto al pausar o terminar. Podés cambiar de pantalla: el temporizador sigue en el menú.",
+        )}
       </p>
     </div>
   );

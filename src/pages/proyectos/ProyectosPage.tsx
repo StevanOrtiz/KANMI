@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { lazy, Suspense } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { KanbanBoard } from "@/components/KanbanBoard";
@@ -33,7 +34,7 @@ async function exportCsv() {
   });
   if (!path) return;
   await api.stats.exportCsv(path, null, null, true);
-  toast.success("CSV guardado");
+  toast.success(t("CSV guardado"));
 }
 
 export function ProyectosPage() {
@@ -65,66 +66,66 @@ export function ProyectosPage() {
   return (
     <div className="flex flex-col gap-4 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Proyectos</h2>
+        <h2 className="text-lg font-semibold">{t("Proyectos")}</h2>
         <Segmented value={view} options={VIEWS} onChange={(v) => go({ view: v })} />
       </div>
 
       {view !== "clientes" && (
         <div className="flex flex-wrap items-center gap-2">
           <TextInput
-            aria-label="Filtrar por texto"
-            placeholder="Filtrar..."
+            aria-label={t("Filtrar por texto")}
+            placeholder={t("Filtrar...")}
             value={filters.text}
             onChange={(e) => filters.set({ text: e.target.value })}
             className="w-40"
           />
           {!delivered && (
             <Select
-              aria-label="Estado"
+              aria-label={t("Estado")}
               value={filters.status}
               onChange={(e) => filters.set({ status: e.target.value })}
               className="w-44"
             >
-              <option value="">Todo estado</option>
+              <option value="">{t("Todo estado")}</option>
               {STATUS_ORDER.filter((s) => s !== "completed").map((s) => (
                 <option key={s} value={s}>
-                  {STATUS_LABELS[s]}
+                  {t(STATUS_LABELS[s])}
                 </option>
               ))}
             </Select>
           )}
           <Select
-            aria-label="Cliente"
+            aria-label={t("Cliente")}
             value={filters.client}
             onChange={(e) => filters.set({ client: e.target.value })}
             className="w-40"
           >
-            <option value="">Todo cliente</option>
+            <option value="">{t("Todo cliente")}</option>
             {clients.map((c) => (
               <option key={c}>{c}</option>
             ))}
           </Select>
           <Select
-            aria-label="Dificultad"
+            aria-label={t("Dificultad")}
             value={filters.difficulty}
             onChange={(e) => filters.set({ difficulty: e.target.value })}
             className="w-40"
           >
-            <option value="">Toda dificultad</option>
+            <option value="">{t("Toda dificultad")}</option>
             {Object.entries(DIFFICULTY_LABELS).map(([v, l]) => (
               <option key={v} value={v}>
-                {l}
+                {t(l)}
               </option>
             ))}
           </Select>
           {tags.length > 0 && (
             <Select
-              aria-label="Etiqueta"
+              aria-label={t("Etiqueta")}
               value={filters.tag}
               onChange={(e) => filters.set({ tag: e.target.value })}
               className="w-36"
             >
-              <option value="">Toda etiqueta</option>
+              <option value="">{t("Toda etiqueta")}</option>
               {tags.map((t) => (
                 <option key={t}>{t}</option>
               ))}
@@ -132,38 +133,38 @@ export function ProyectosPage() {
           )}
           <TextInput
             type="date"
-            aria-label="Entrega desde"
-            title="Entrega desde"
+            aria-label={t("Entrega desde")}
+            title={t("Entrega desde")}
             value={filters.from}
             onChange={(e) => filters.set({ from: e.target.value })}
             className="w-36"
           />
           <TextInput
             type="date"
-            aria-label="Entrega hasta"
-            title="Entrega hasta"
+            aria-label={t("Entrega hasta")}
+            title={t("Entrega hasta")}
             value={filters.to}
             onChange={(e) => filters.set({ to: e.target.value })}
             className="w-36"
           />
           <Select
-            aria-label="Ordenar"
+            aria-label={t("Ordenar")}
             value={filters.sort}
             onChange={(e) => filters.set({ sort: e.target.value as SortKey })}
             className="w-44"
           >
-            <option value="due">Ordenar: entrega</option>
-            <option value="updated">Ordenar: recientes</option>
-            <option value="name">Ordenar: nombre</option>
-            <option value="price">Ordenar: precio</option>
+            <option value="due">{t("Ordenar: entrega")}</option>
+            <option value="updated">{t("Ordenar: recientes")}</option>
+            <option value="name">{t("Ordenar: nombre")}</option>
+            <option value="price">{t("Ordenar: precio")}</option>
           </Select>
           {dirty && (
             <Button variant="ghost" onClick={filters.clear}>
-              Limpiar
+              {t("Limpiar")}
             </Button>
           )}
           {delivered && isTauri && (
-            <Button onClick={() => void exportCsv().catch(() => {})}>Exportar CSV</Button>
+            <Button onClick={() => void exportCsv().catch(() => {})}>{t("Exportar CSV")}</Button>
           )}
         </div>
       )}
@@ -171,22 +172,24 @@ export function ProyectosPage() {
       {view === "clientes" ? (
         <ClientesView projects={projects} onOpen={openProject} />
       ) : !loaded ? (
-        <p className="text-sm text-text-muted">Cargando proyectos...</p>
+        <div role="status" aria-label={t("Cargando")} className="flex justify-center py-6">
+          <span className="spinner" />
+        </div>
       ) : filtered.length === 0 && (view !== "kanban" || dirty) ? (
         <EmptyState
           title={
             dirty
-              ? "Ningún proyecto coincide con los filtros."
+              ? t("Ningún proyecto coincide con los filtros.")
               : delivered
-                ? "Todavía no hay entregados."
-                : "Todavía no hay proyectos."
+                ? t("Todavía no hay entregados.")
+                : t("Todavía no hay proyectos.")
           }
           action={
             dirty ? (
-              <Button onClick={filters.clear}>Limpiar filtros</Button>
+              <Button onClick={filters.clear}>{t("Limpiar filtros")}</Button>
             ) : (
               <Button variant="primary" onClick={() => openEditor("new")}>
-                Nuevo proyecto
+                {t("Nuevo proyecto")}
               </Button>
             )
           }
@@ -198,7 +201,13 @@ export function ProyectosPage() {
           onOpen={openProject}
         />
       ) : view === "calendario" ? (
-        <Suspense fallback={<p className="text-sm text-text-muted">Cargando...</p>}>
+        <Suspense
+          fallback={
+            <div role="status" aria-label={t("Cargando")} className="flex justify-center py-6">
+              <span className="spinner" />
+            </div>
+          }
+        >
           <CalendarioView projects={filtered} onOpen={openProject} />
         </Suspense>
       ) : (

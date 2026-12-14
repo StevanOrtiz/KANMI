@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { Button } from "@/components/ui/Button";
 import { Card, CardTitle, EmptyState } from "@/components/ui/Card";
 import { Select } from "@/components/ui/Field";
@@ -35,7 +36,7 @@ export function InboxCard() {
     void run(async () => {
       const project = await api.projects.create({
         name: capture.text.slice(0, 80),
-        client: "Sin cliente",
+        client: t("Sin cliente"),
         mapType: "",
         visualStyle: "",
         size: "medium",
@@ -54,14 +55,16 @@ export function InboxCard() {
       await api.quickCapture.classify(capture.id, project.id, false);
       openProject(project.id);
       useNavStore.getState().openEditor(project.id);
-    }, "Proyecto creado desde la nota");
+    }, t("Proyecto creado desde la nota"));
   }
 
   return (
     <Card>
-      <CardTitle>Bandeja {captures.length > 0 && `(${captures.length})`}</CardTitle>
+      <CardTitle>
+        {t("Bandeja")} {captures.length > 0 && `(${captures.length})`}
+      </CardTitle>
       {captures.length === 0 ? (
-        <EmptyState title="Sin notas. Anotá una con Ctrl+Shift+Espacio." />
+        <EmptyState title={t("Sin notas. Anotá una con Ctrl+Shift+Espacio.")} />
       ) : (
         <ul className="flex flex-col gap-2">
           {captures.map((c) => (
@@ -73,21 +76,21 @@ export function InboxCard() {
                 <p className="break-words text-sm">{c.text}</p>
                 <p className="text-xs text-text-muted">{formatDate(c.createdAt, locale)}</p>
               </div>
-              <Button onClick={() => toProject(c)}>Convertir en proyecto</Button>
+              <Button onClick={() => toProject(c)}>{t("Convertir en proyecto")}</Button>
               <Select
-                aria-label="Agregar a proyecto"
+                aria-label={t("Agregar a proyecto")}
                 className="w-48"
                 value=""
                 onChange={(e) => {
                   const projectId = e.target.value;
                   void run(
                     () => api.quickCapture.classify(c.id, projectId, true),
-                    "Agregado como paso del proyecto",
+                    t("Agregado como paso del proyecto"),
                   );
                 }}
               >
                 <option value="" disabled>
-                  Agregar a proyecto...
+                  {t("Agregar a proyecto...")}
                 </option>
                 {open.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -100,13 +103,13 @@ export function InboxCard() {
                 onClick={async () => {
                   await api.quickCapture.setDismissed(c.id, true);
                   retry();
-                  toast.success("Nota descartada", {
+                  toast.success(t("Nota descartada"), {
                     duration: 8000,
                     undo: () => void api.quickCapture.setDismissed(c.id, false).then(retry),
                   });
                 }}
               >
-                Descartar
+                {t("Descartar")}
               </Button>
             </li>
           ))}

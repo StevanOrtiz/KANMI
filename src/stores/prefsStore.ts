@@ -5,6 +5,8 @@ import { RULES } from "@/lib/constants";
 export interface Prefs {
   "ui.theme": "system" | "light" | "dark";
   "ui.glass": "true" | "false";
+  /** File name inside the wallpaper folder, or "" for none. */
+  "ui.background": string;
   "ui.animation_intensity": "full" | "reduced" | "off";
   "ui.sidebar_collapsed": "true" | "false";
   "general.currency": string;
@@ -14,6 +16,7 @@ export interface Prefs {
 const DEFAULTS: Prefs = {
   "ui.theme": "dark",
   "ui.glass": "true",
+  "ui.background": "",
   "ui.animation_intensity": "full",
   "ui.sidebar_collapsed": "false",
   "general.currency": RULES.defaultCurrency,

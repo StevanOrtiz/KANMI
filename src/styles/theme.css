@@ -12,11 +12,15 @@
   --surface-1: #1a1e27;
   --line: rgb(255 255 255 / 0.08);
   --line-strong: rgb(255 255 255 / 0.18);
-  --glass-1: rgb(22 26 36 / 0.55);
-  --glass-2: rgb(255 255 255 / 0.14);
-  --glass-border: rgb(255 255 255 / 0.12);
-  --glass-border-bottom: rgb(255 255 255 / 0.04);
-  --glass-blur: 24px;
+  /* Liquid glass recipe: low tint, saturated blur, 1px edge ring plus a
+     brighter top highlight, soft shadow. */
+  --glass-tint: rgb(20 20 24 / 0.32);
+  --glass-edge: rgb(255 255 255 / 0.18);
+  --glass-specular: rgb(255 255 255 / 0.3);
+  --glass-blur: 14px;
+  --glass-saturate: 160%;
+  --glass-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  --card-tint: rgb(255 255 255 / 0.05);
   --text: rgb(255 255 255 / 0.92);
   --text-2: rgb(255 255 255 / 0.74);
   --muted: rgb(255 255 255 / 0.6);
@@ -26,7 +30,7 @@
   --danger: #ff6961;
   --warning: #ffb340;
   --success: #30d158;
-  --blob-opacity: 0.18;
+  --scrim: rgb(8 10 14 / 0.38);
 }
 
 [data-theme="light"] {
@@ -36,10 +40,12 @@
   --surface-1: #f3f5f9;
   --line: rgb(15 23 42 / 0.12);
   --line-strong: rgb(15 23 42 / 0.25);
-  --glass-1: rgb(255 255 255 / 0.62);
-  --glass-2: rgb(15 23 42 / 0.08);
-  --glass-border: rgb(255 255 255 / 0.9);
-  --glass-border-bottom: rgb(15 23 42 / 0.08);
+  /* The recipe's 14% white tint is too faint for dark text on a desktop
+     window, so light mode keeps more of it. */
+  --glass-tint: rgb(255 255 255 / 0.45);
+  --glass-edge: rgb(255 255 255 / 0.7);
+  --glass-specular: rgb(255 255 255 / 0.9);
+  --card-tint: rgb(255 255 255 / 0.55);
   --text: #10131a;
   --text-2: #3b4252;
   --muted: #5b6272;
@@ -48,7 +54,7 @@
   --danger: #c4231b;
   --warning: #9a5b00;
   --success: #137a32;
-  --blob-opacity: 0.14;
+  --scrim: rgb(240 242 247 / 0.42);
 }
 
 @theme inline {
@@ -75,7 +81,8 @@
   --color-warning-muted: color-mix(in srgb, var(--warning) 18%, transparent);
   --color-success-muted: color-mix(in srgb, var(--success) 18%, transparent);
 
-  --radius-card: 14px;
+  --radius-card: 18px;
+  --radius-glass: 22px;
 }
 
 html,
@@ -120,7 +127,7 @@ select option {
   border-radius: 999px;
 }
 
-/* Colored light behind the glass, so there is something to blur. */
+/* The user's wallpaper, dimmed enough to keep text readable. */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -129,61 +136,266 @@ select option {
   pointer-events: none;
 }
 
-.backdrop span {
+.backdrop img {
   position: absolute;
-  width: 60vmax;
-  height: 60vmax;
-  border-radius: 50%;
-  opacity: var(--blob-opacity);
-  will-change: transform;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.backdrop span:nth-child(1) {
-  top: -25vmax;
-  left: -15vmax;
-  background: radial-gradient(closest-side, #0a84ff, transparent);
+.backdrop.has-image::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
 }
 
-.backdrop span:nth-child(2) {
-  right: -20vmax;
-  top: 5vmax;
-  background: radial-gradient(closest-side, #8b5cf6, transparent);
+/* Over a photo the panes need more body to keep their text readable. */
+:root:has(.backdrop.has-image) {
+  --card-tint: rgb(16 18 24 / 0.55);
 }
 
-.backdrop span:nth-child(3) {
-  bottom: -30vmax;
-  left: 25vmax;
-  background: radial-gradient(closest-side, #f59e0b, transparent);
+[data-theme="light"]:has(.backdrop.has-image) {
+  --card-tint: rgb(255 255 255 / 0.74);
 }
 
-/* Glass is reserved for chrome: sidebar, modals, drawer, toasts and menus.
-   Never inside lists (backdrop-filter is expensive). */
-.glass,
-.glass-strong {
-  background: var(--glass-1);
-  border: 1px solid var(--glass-border);
-  border-bottom-color: var(--glass-border-bottom);
-  box-shadow: inset 0 1px 0 var(--glass-border-bottom);
-  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
-}
-
-.glass-strong {
-  background: color-mix(in srgb, var(--surface-0) 72%, transparent);
-  backdrop-filter: blur(28px) saturate(160%);
-}
-
-[data-glass="false"] .glass,
-[data-glass="false"] .glass-strong {
-  background: var(--surface-0);
-  backdrop-filter: none;
-}
-
-@media (prefers-reduced-transparency: reduce) {
+/* In the components layer so utilities (border-accent, rounded-xl) still win. */
+@layer components {
+  /* Real blur only on chrome: sidebar, modals, drawer, toasts and menus.
+     backdrop-filter is too expensive for lists. */
   .glass,
+  .glass-strong,
+  .surface {
+    border: 1px solid transparent;
+    border-radius: var(--radius-glass);
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      inset 0 0 0 1px var(--glass-edge),
+      var(--glass-shadow);
+  }
+
+  .glass {
+    background: var(--glass-tint);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  }
+
+  /* Overlays sit on top of text, so they need much more tint to stay legible. */
   .glass-strong {
+    background: color-mix(in srgb, var(--surface-0) 70%, transparent);
+    backdrop-filter: blur(calc(var(--glass-blur) * 2)) saturate(var(--glass-saturate));
+  }
+
+  /* Same edges and light as glass, without the blur. */
+  .surface {
+    border-radius: var(--radius-card);
+    background: var(--card-tint);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--glass-specular) 55%, transparent),
+      inset 0 0 0 1px color-mix(in srgb, var(--glass-edge) 60%, transparent),
+      var(--glass-shadow);
+  }
+
+  [data-theme="light"] .surface {
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      0 0 0 1px var(--line),
+      var(--glass-shadow);
+  }
+
+  [data-glass="false"] .glass,
+  [data-glass="false"] .glass-strong,
+  [data-glass="false"] .surface {
     background: var(--surface-0);
     backdrop-filter: none;
   }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .glass,
+    .glass-strong,
+    .surface {
+      background: var(--surface-0);
+      backdrop-filter: none;
+    }
+  }
+}
+
+/* ---- Motion: one curve and two durations for everything ------------------ */
+:root {
+  /* Fast start, long settle, no overshoot. */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --quick: 0.24s;
+  --slow: 0.5s;
+}
+
+/* `scale` and `translate` leave `transform` free for framer-motion. */
+button,
+[role="button"],
+input,
+select,
+textarea {
+  transition:
+    scale var(--quick) var(--ease),
+    translate var(--quick) var(--ease),
+    background-color var(--quick) var(--ease),
+    border-color var(--quick) var(--ease),
+    box-shadow var(--quick) var(--ease),
+    color var(--quick) var(--ease),
+    filter var(--quick) var(--ease),
+    opacity var(--quick) var(--ease);
+}
+
+button:not(:disabled):active {
+  scale: 0.97;
+}
+
+button:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+
+/* Focus glow, after "honest-goat-49" by Alien14k (uiverse.io, MIT). */
+input:not([type="checkbox"], [type="range"]):focus,
+select:focus,
+textarea:focus {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+  outline: none;
+}
+
+/* Light that follows the pointer across a pane (--mx/--my are set in JS). */
+@property --glow {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.surface {
+  background-image: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 0%),
+    rgb(255 255 255 / calc(var(--glow) * 0.1)),
+    transparent 70%
+  );
+  transition:
+    --glow var(--slow) var(--ease),
+    translate var(--slow) var(--ease),
+    scale var(--quick) var(--ease),
+    opacity var(--slow) var(--ease);
+}
+
+.surface:hover {
+  --glow: 1;
+}
+
+/* Only clickable cards rise. */
+button > .surface:hover,
+[role="button"] > .surface:hover {
+  translate: 0 -3px;
+}
+
+/* Pages assemble in a short cascade; restarts each time a section is shown. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+    scale: 0.985;
+  }
+}
+
+main > * > * {
+  animation: rise var(--slow) var(--ease) backwards;
+}
+
+main > * > :nth-child(2) {
+  animation-delay: 45ms;
+}
+main > * > :nth-child(3) {
+  animation-delay: 90ms;
+}
+main > * > :nth-child(4) {
+  animation-delay: 135ms;
+}
+main > * > :nth-child(n + 5) {
+  animation-delay: 180ms;
+}
+
+aside {
+  transition: width var(--slow) var(--ease);
+}
+
+/* Toggle of a step, after "smooth-duck-62" by G4b413l (uiverse.io, MIT):
+   the box folds into a drawn tick. */
+input[type="checkbox"] {
+  appearance: none;
+  display: grid;
+  flex-shrink: 0;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+
+input[type="checkbox"]::before {
+  content: "";
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line-strong);
+  border-radius: 6px;
+  transition: all 0.375s var(--ease);
+}
+
+input[type="checkbox"]:checked::before {
+  width: 8px;
+  border-width: 0 3px 3px 0;
+  border-color: var(--success);
+  border-radius: 0;
+  rotate: 45deg;
+  translate: 0 -2px;
+}
+
+/* Two counter-turning rings, after "curly-rabbit-4" by AHMED-MIT (uiverse.io, MIT). */
+.spinner {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  border: 3px solid transparent;
+  border-block-color: var(--line-strong);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+.spinner::before {
+  content: "";
+  grid-area: 1 / 1;
+  margin: 2px;
+  border: inherit;
+  border-block-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.5s linear infinite reverse;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* Card <-> project page morph. */
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: var(--slow);
+  animation-timing-function: var(--ease);
+}
+
+[data-motion="off"] *,
+[data-motion="off"] *::before {
+  animation: none !important;
+  transition: none !important;
+}
+
+[data-motion="off"] .spinner,
+[data-motion="off"] .spinner::before {
+  animation: spin 1.5s linear infinite !important;
 }
 
 /* "Exportar resumen": only the summary goes to paper / PDF. */

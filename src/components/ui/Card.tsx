@@ -2,9 +2,7 @@ import { cn } from "@/lib/cn";
 import type { Tone } from "@/lib/projectSummary";
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div className={cn("rounded-card border border-bg-3 bg-bg-1 p-4", className)} {...props} />
-  );
+  return <div className={cn("surface p-4", className)} {...props} />;
 }
 
 export function CardTitle({

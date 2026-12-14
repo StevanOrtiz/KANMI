@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 /** Read-only summary of one project, with quick actions. */
 import { useEffect, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -50,7 +51,7 @@ function TagEditor({ project }: { project: Project }) {
           {tag}
           <button
             type="button"
-            aria-label={`Quitar etiqueta ${tag}`}
+            aria-label={t("Quitar etiqueta {0}", tag)}
             onClick={() => void save(project.tags.filter((t) => t !== tag))}
             className="no-print cursor-pointer"
           >
@@ -68,8 +69,8 @@ function TagEditor({ project }: { project: Project }) {
         }}
       >
         <TextInput
-          aria-label="Agregar etiqueta"
-          placeholder="+ etiqueta"
+          aria-label={t("Agregar etiqueta")}
+          placeholder={t("+ etiqueta")}
           value={text}
           onChange={(e) => setText(e.target.value)}
           className="w-28 py-0.5 text-xs"
@@ -117,13 +118,19 @@ export function SummaryView({ project }: { project: Project }) {
       filters: [{ name: "CSV", extensions: ["csv"] }],
     });
     if (path)
-      await api.stats.exportCsv(path, null, null, false).then(() => toast.success("CSV guardado"));
+      await api.stats
+        .exportCsv(path, null, null, false)
+        .then(() => toast.success(t("CSV guardado")));
   }
 
-  const upfrontLabel = `Anticipo ${project.upfrontPercent} %: ${money(project.upfrontPrice, project.currency)}`;
+  const upfrontLabel = t(
+    "Anticipo {0} %: {1}",
+    project.upfrontPercent,
+    money(project.upfrontPrice, project.currency),
+  );
 
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div data-hero className="flex flex-col gap-4 p-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <button
@@ -131,20 +138,20 @@ export function SummaryView({ project }: { project: Project }) {
             onClick={() => nav.go({ section: "proyectos" })}
             className="no-print mb-1 cursor-pointer text-xs text-text-muted hover:text-text-primary"
           >
-            ← Proyectos
+            {t("← Proyectos")}
           </button>
           <h2 className="text-xl font-semibold">{project.name}</h2>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-text-secondary">
             <span>{project.client}</span>
             <Menu
-              label="Cambiar estado"
-              trigger={<Badge tone="accent">{STATUS_LABELS[project.status]} ▾</Badge>}
+              label={t("Cambiar estado")}
+              trigger={<Badge tone="accent">{t(STATUS_LABELS[project.status])} ▾</Badge>}
               items={STATUS_ORDER.map((s) => ({
-                label: STATUS_LABELS[s],
+                label: t(STATUS_LABELS[s]),
                 onSelect: () => {
                   const before = project.status;
                   void setStatus(project.id, s).then(() =>
-                    toast.success(`Estado: ${STATUS_LABELS[s]}`, {
+                    toast.success(t("Estado: {0}", t(STATUS_LABELS[s])), {
                       duration: 8000,
                       undo: () => void setStatus(project.id, before),
                     }),
@@ -152,19 +159,21 @@ export function SummaryView({ project }: { project: Project }) {
                 },
               }))}
             />
-            <span className="text-text-muted">Inicio {formatDate(project.createdAt, locale)}</span>
+            <span className="text-text-muted">
+              {t("Inicio {0}", formatDate(project.createdAt, locale))}
+            </span>
             <Badge tone={DIFFICULTY_TONES[project.difficulty]}>
-              {DIFFICULTY_LABELS[project.difficulty]}
+              {t(DIFFICULTY_LABELS[project.difficulty])}
             </Badge>
             <TagEditor project={project} />
           </div>
         </div>
         <div className="no-print flex items-center gap-2">
           <Button variant="primary" onClick={() => nav.openEditor(project.id)}>
-            Editar
+            {t("Editar")}
           </Button>
           <Menu
-            label="Más acciones"
+            label={t("Más acciones")}
             trigger={
               <span className="block rounded-lg border border-bg-3 bg-bg-2 px-3 py-2 text-sm">
                 ⋯
@@ -172,23 +181,23 @@ export function SummaryView({ project }: { project: Project }) {
             }
             items={[
               {
-                label: "Duplicar",
+                label: t("Duplicar"),
                 onSelect: () =>
                   void api.projects.duplicate(project.id).then(async (copy) => {
                     await refresh();
                     nav.openProject(copy.id);
-                    toast.success("Proyecto duplicado");
+                    toast.success(t("Proyecto duplicado"));
                   }),
               },
               project.status === "completed"
-                ? { label: "Reabrir", onSelect: () => void setStatus(project.id, "in_progress") }
+                ? { label: t("Reabrir"), onSelect: () => void setStatus(project.id, "in_progress") }
                 : {
-                    label: "Archivar (terminado)",
+                    label: t("Archivar (terminado)"),
                     onSelect: () => void setStatus(project.id, "completed"),
                   },
-              { label: "Exportar resumen (PDF)", onSelect: () => void exportPdf() },
-              { label: "Exportar lista (CSV)", onSelect: () => void exportCsvBackup() },
-              { label: "Borrar", danger: true, onSelect: () => setDeleting(true) },
+              { label: t("Exportar resumen (PDF)"), onSelect: () => void exportPdf() },
+              { label: t("Exportar lista (CSV)"), onSelect: () => void exportCsvBackup() },
+              { label: t("Borrar"), danger: true, onSelect: () => setDeleting(true) },
             ]}
           />
         </div>
@@ -196,12 +205,12 @@ export function SummaryView({ project }: { project: Project }) {
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Card>
-          <p className="text-xs text-text-muted">Entrega</p>
+          <p className="text-xs text-text-muted">{t("Entrega")}</p>
           {editingDate ? (
             <TextInput
               autoFocus
               type="date"
-              aria-label="Fecha de entrega"
+              aria-label={t("Fecha de entrega")}
               defaultValue={project.estimatedDeliveryDate ?? ""}
               className="mt-1.5"
               onKeyDown={(e) => e.key === "Escape" && setEditingDate(false)}
@@ -209,7 +218,7 @@ export function SummaryView({ project }: { project: Project }) {
                 setEditingDate(false);
                 const value = e.target.value || null;
                 if (value !== project.estimatedDeliveryDate) {
-                  void quickEdit(project, { estimatedDeliveryDate: value }, "Fecha actualizada");
+                  void quickEdit(project, { estimatedDeliveryDate: value }, t("Fecha actualizada"));
                 }
               }}
             />
@@ -233,29 +242,29 @@ export function SummaryView({ project }: { project: Project }) {
           )}
           <p className="mt-1 text-xs text-text-muted">
             {summary.daysLeft === null || project.status === "completed"
-              ? "Clic para cambiar"
+              ? t("Clic para cambiar")
               : relativeDays(summary.daysLeft)}
           </p>
         </Card>
         <KpiCard
-          label="Precio"
+          label={t("Precio")}
           value={money(project.totalPrice, project.currency)}
           hint={upfrontLabel}
         />
         <KpiCard
-          label="Cobrado"
+          label={t("Cobrado")}
           value={money(summary.paid, project.currency)}
           tone={summary.fullyPaid ? "success" : "neutral"}
           hint={
             summary.fullyPaid
-              ? "Pagado completo"
-              : `Falta ${money(summary.pending, project.currency)}`
+              ? t("Pagado completo")
+              : t("Falta {0}", money(summary.pending, project.currency))
           }
         />
         <KpiCard
-          label="Progreso"
-          value={`${summary.stepsDone} de ${summary.stepsTotal}`}
-          hint="pasos"
+          label={t("Progreso")}
+          value={t("{0} de {1}", summary.stepsDone, summary.stepsTotal)}
+          hint={t("pasos")}
         >
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-bg-3">
             <div
@@ -270,14 +279,19 @@ export function SummaryView({ project }: { project: Project }) {
         <div className="flex flex-col gap-4">
           <Card className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs text-text-muted">Próximo paso</p>
+              <p className="text-xs text-text-muted">{t("Próximo paso")}</p>
               <p className="text-base font-medium">
-                {summary.nextStep?.label ?? (summary.stepsTotal ? "Todo hecho 🎉" : "Sin pasos")}
+                {(summary.nextStep && t(summary.nextStep.label)) ??
+                  (summary.stepsTotal ? t("Todo hecho 🎉") : t("Sin pasos"))}
               </p>
               <p className="mt-0.5 text-xs text-text-muted">
                 {hours > 0
-                  ? `${hours.toFixed(1)} h trabajadas · ${money(project.totalPrice / hours, project.currency)} por hora`
-                  : "Sin horas registradas"}
+                  ? t(
+                      "{0} h trabajadas · {1} por hora",
+                      hours.toFixed(1),
+                      money(project.totalPrice / hours, project.currency),
+                    )
+                  : t("Sin horas registradas")}
               </p>
             </div>
             <div className="no-print flex gap-2">
@@ -289,11 +303,11 @@ export function SummaryView({ project }: { project: Project }) {
                   nav.go({ section: "enfoque" });
                 }}
               >
-                Empezar
+                {t("Empezar")}
               </Button>
               {summary.nextStep && (
                 <Button variant="primary" onClick={() => void markNext()}>
-                  Marcar hecho
+                  {t("Marcar hecho")}
                 </Button>
               )}
             </div>
@@ -315,28 +329,32 @@ export function SummaryView({ project }: { project: Project }) {
                     className="no-print py-1 text-xs"
                     onClick={() =>
                       void markClientUpdateSent(project.id).then(() =>
-                        toast.success("Update registrado"),
+                        toast.success(t("Update registrado")),
                       )
                     }
                   >
-                    Envié update
+                    {t("Envié update")}
                   </Button>
                 )
               }
             >
-              Cliente
+              {t("Cliente")}
             </CardTitle>
             {project.shortDescription || project.clientContact ? (
               <>
                 <p className="whitespace-pre-line text-sm">{project.shortDescription}</p>
                 {project.clientContact && (
-                  <p className="mt-2 text-xs text-text-muted">Contacto: {project.clientContact}</p>
+                  <p className="mt-2 text-xs text-text-muted">
+                    {t("Contacto:")} {project.clientContact}
+                  </p>
                 )}
               </>
             ) : (
               <EmptyState
-                title="Sin notas del cliente."
-                action={<Button onClick={() => nav.openEditor(project.id)}>Agregar notas</Button>}
+                title={t("Sin notas del cliente.")}
+                action={
+                  <Button onClick={() => nav.openEditor(project.id)}>{t("Agregar notas")}</Button>
+                }
               />
             )}
           </Card>
@@ -347,9 +365,9 @@ export function SummaryView({ project }: { project: Project }) {
 
       <ConfirmDialog
         open={deleting}
-        title={`¿Borrar “${project.name}”?`}
-        body="Va a la papelera durante 30 días. Podés recuperarlo desde Ajustes."
-        confirmLabel="Borrar proyecto"
+        title={t("¿Borrar “{0}”?", project.name)}
+        body={t("Va a la papelera durante 30 días. Podés recuperarlo desde Ajustes.")}
+        confirmLabel={t("Borrar proyecto")}
         onConfirm={async () => {
           await remove(project.id);
           nav.go({ section: "proyectos" });

@@ -119,6 +119,8 @@ fn log_reminder(conn: &Connection, kind: &str) -> rusqlite::Result<String> {
     Ok(id)
 }
 
+use crate::i18n::pick;
+
 fn notify(app: &AppHandle, body: &str) {
     if let Err(e) = app
         .notification()
@@ -164,10 +166,15 @@ fn fire(app: &AppHandle, kind: &str, body: &str) {
 }
 
 pub fn fire_focus_session_complete(app: &AppHandle) {
+    let english = crate::i18n::english(&app.state::<DbConnection>().lock());
     fire(
         app,
         "focus_session_complete",
-        "Sesión de enfoque terminada — revisá cómo seguís.",
+        pick(
+            english,
+            "Sesión de enfoque terminada — revisá cómo seguís.",
+            "Focus session finished — check what comes next.",
+        ),
     );
 }
 
@@ -206,10 +213,15 @@ fn tick(app: &AppHandle) {
         (settings, pending)
     };
     if settings.enabled && !is_quiet_now(&settings) && pending {
+        let english = crate::i18n::english(&app.state::<DbConnection>().lock());
         fire(
             app,
             "hourly_focus",
-            "Tenés pendientes esperando — abrí la app para revisarlos.",
+            pick(
+                english,
+                "Tenés pendientes esperando — abrí la app para revisarlos.",
+                "You have pending work — open the app to check it.",
+            ),
         );
     }
 }
@@ -222,7 +234,12 @@ fn housekeeping(app: &AppHandle) {
         match deliveries_to_announce(&conn) {
             Ok(names) => {
                 for name in names {
-                    notify(app, &format!("“{name}” se entrega en menos de 24 h."));
+                    let body = if crate::i18n::english(&conn) {
+                        format!("“{name}” is due in less than 24 h.")
+                    } else {
+                        format!("“{name}” se entrega en menos de 24 h.")
+                    };
+                    notify(app, &body);
                 }
             }
             Err(e) => tracing::warn!("delivery check failed: {e}"),

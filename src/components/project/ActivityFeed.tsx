@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { Card, CardTitle, EmptyState } from "@/components/ui/Card";
 import { api } from "@/lib/api";
 import { STATUS_LABELS } from "@/lib/constants";
@@ -24,23 +25,23 @@ export function ActivityFeed({ projectId }: { projectId: string }) {
   function describe(a: Activity) {
     switch (a.kind) {
       case "status":
-        return `Estado: ${STATUS_LABELS[a.detail as ProjectStatus] ?? a.detail}`;
+        return t("Estado: {0}", t(STATUS_LABELS[a.detail as ProjectStatus] ?? a.detail));
       case "step":
-        return `Paso hecho: ${a.detail}`;
+        return t("Paso hecho: {0}", a.detail);
       case "payment":
-        return `Pago: ${money(a.amount ?? 0, a.detail)}`;
+        return t("Pago: {0}", money(a.amount ?? 0, a.detail));
       case "reminder":
-        return REMINDERS[a.detail] ?? a.detail;
+        return t(REMINDERS[a.detail] ?? a.detail);
       default:
-        return "Proyecto creado";
+        return t("Proyecto creado");
     }
   }
 
   return (
     <Card>
-      <CardTitle>Actividad</CardTitle>
+      <CardTitle>{t("Actividad")}</CardTitle>
       {data.length === 0 ? (
-        <EmptyState title="Sin actividad todavía." />
+        <EmptyState title={t("Sin actividad todavía.")} />
       ) : (
         <ol className="flex max-h-72 flex-col gap-2 overflow-y-auto border-l border-bg-3 pl-3">
           {data.map((a) => (

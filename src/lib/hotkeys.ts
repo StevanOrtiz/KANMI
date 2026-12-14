@@ -2,14 +2,21 @@ import { useEffect } from "react";
 import { overlayOpen } from "@/components/ui/Overlay";
 import { useNavStore, type Section } from "@/stores/navStore";
 
-export const SECTIONS: Section[] = ["inicio", "proyectos", "enfoque", "analiticas", "ajustes"];
+export const SECTIONS: Section[] = [
+  "inicio",
+  "proyectos",
+  "enfoque",
+  "analiticas",
+  "herramientas",
+  "ajustes",
+];
 
 export const HOTKEYS: [string, string][] = [
   ["N", "Nuevo proyecto"],
   ["/", "Buscar"],
   ["E", "Editar el proyecto abierto"],
   ["Esc", "Cerrar o volver"],
-  ["1 – 5", "Cambiar de sección"],
+  ["1 – 6", "Cambiar de sección"],
   ["?", "Ver estos atajos"],
 ];
 

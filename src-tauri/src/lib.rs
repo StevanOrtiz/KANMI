@@ -1,6 +1,8 @@
 mod commands;
+mod convert;
 mod db;
 mod error;
+mod i18n;
 mod reminders;
 mod rules;
 mod startup;
@@ -43,6 +45,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     db::init_app_data_dirs()?;
     startup::init_logging();
 
+    if let Err(e) = convert::list_conversions() {
+        tracing::warn!("conversion cleanup: {e}");
+    }
+
+    // Wallpapers live outside the app data folder, so allow them explicitly.
+    let wallpapers = commands::backgrounds::backgrounds_dir();
+    if let Err(e) = std::fs::create_dir_all(&wallpapers) {
+        tracing::warn!("wallpaper folder: {e}");
+    }
+    app.asset_protocol_scope()
+        .allow_directory(&wallpapers, false)?;
+
     let conn = db::open_and_migrate().inspect_err(|e| tracing::error!("database: {e}"))?;
     if let Err(e) = commands::projects::purge_expired(&conn) {
         tracing::warn!("trash cleanup failed: {e}");
@@ -62,6 +76,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let show_item = MenuItem::with_id(app, "show", "Abrir Commission Suite", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+    let tray_menu = i18n::TrayMenu {
+        show: show_item,
+        quit: quit_item,
+    };
+    tray_menu.translate(i18n::english(&app.state::<db::DbConnection>().lock()));
+    app.manage(tray_menu);
     let mut tray = TrayIconBuilder::new()
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -179,6 +199,16 @@ pub fn run() {
             commands::quick_capture::list_quick_captures,
             commands::quick_capture::classify_quick_capture,
             commands::quick_capture::set_quick_capture_dismissed,
+            commands::backgrounds::list_backgrounds,
+            commands::backgrounds::add_background,
+            commands::backgrounds::delete_background,
+            commands::backgrounds::open_backgrounds_folder,
+            convert::converter_targets,
+            convert::convert_file,
+            convert::list_conversions,
+            convert::save_conversion,
+            convert::delete_conversion,
+            convert::clear_conversions,
             updater::check_update,
             updater::install_update,
         ])

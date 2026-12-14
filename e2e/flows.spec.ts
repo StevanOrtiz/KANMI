@@ -70,9 +70,24 @@ test("capture a note and classify it", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Mapa de nieve para Luis" })).toBeVisible();
 });
 
+test("convert a file and keep it in the history", async ({ page }) => {
+  await page.getByRole("navigation").getByRole("button", { name: "Herramientas" }).click();
+  await page.locator('main:not([hidden]) input[type="file"]').setInputFiles({
+    name: "datos.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("a,b\n1,2\n"),
+  });
+  await page.getByRole("button", { name: "Convertir", exact: true }).click();
+  await expect(page.getByText("¿Guardar el archivo?")).toBeVisible();
+  await expect(page.getByText(/Sin guardar/)).toBeVisible();
+  await shot(page, "converter");
+  await page.getByRole("button", { name: "Borrar datos.xlsx" }).click();
+  await expect(page.getByText("Todavía no convertiste nada.")).toBeVisible();
+});
+
 test("every section renders", async ({ page }) => {
   await createProject(page, "Bosque");
-  for (const name of ["Inicio", "Enfoque", "Analíticas", "Ajustes"]) {
+  for (const name of ["Inicio", "Enfoque", "Analíticas", "Herramientas", "Ajustes"]) {
     await page.getByRole("navigation").getByRole("button", { name }).click();
     await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
     await page.waitForTimeout(600);

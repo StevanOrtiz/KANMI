@@ -1,15 +1,7 @@
+import { t } from "@/lib/i18n";
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { ClientRevenue, MonthlyRevenue } from "@/components/analytics/RevenueCharts";
 import { Button } from "@/components/ui/Button";
 import { Card, CardTitle, EmptyState, KpiCard } from "@/components/ui/Card";
 import { Segmented, TextInput } from "@/components/ui/Field";
@@ -31,16 +23,6 @@ const PRESETS: { value: Preset; label: string }[] = [
   { value: "custom", label: "Personalizado" },
 ];
 
-const axis = { tick: { fill: "var(--muted)", fontSize: 12 }, axisLine: false, tickLine: false };
-const tooltip = {
-  contentStyle: {
-    background: "var(--surface-0)",
-    border: "1px solid var(--line)",
-    borderRadius: 8,
-  },
-  labelStyle: { color: "var(--text)" },
-};
-
 function Distribution({
   title,
   buckets,
@@ -55,13 +37,13 @@ function Distribution({
     <Card>
       <CardTitle>{title}</CardTitle>
       {buckets.length === 0 ? (
-        <EmptyState title="Sin datos en este rango." />
+        <EmptyState title={t("Sin datos en este rango.")} />
       ) : (
         <ul className="flex flex-col gap-2">
           {buckets.map((b) => (
             <li key={b.key} className="text-xs">
               <div className="mb-1 flex justify-between">
-                <span className="text-text-secondary">{labels[b.key] ?? b.key}</span>
+                <span className="text-text-secondary">{t(labels[b.key] ?? b.key)}</span>
                 <span className="font-medium">{b.count}</span>
               </div>
               <div className="h-1 rounded-full bg-bg-3">
@@ -99,27 +81,27 @@ export default function AnaliticasPage() {
     });
     if (!path) return;
     await api.stats.exportCsv(path, from, to, false);
-    toast.success("CSV guardado");
+    toast.success(t("CSV guardado"));
   }
 
   return (
     <div className="flex flex-col gap-4 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Analíticas</h2>
+        <h2 className="text-lg font-semibold">{t("Analíticas")}</h2>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented value={preset} options={PRESETS} onChange={setPreset} />
           {preset === "custom" && (
             <>
               <TextInput
                 type="date"
-                aria-label="Desde"
+                aria-label={t("Desde")}
                 value={custom.from}
                 onChange={(e) => setCustom({ ...custom, from: e.target.value })}
                 className="w-36"
               />
               <TextInput
                 type="date"
-                aria-label="Hasta"
+                aria-label={t("Hasta")}
                 value={custom.to}
                 onChange={(e) => setCustom({ ...custom, to: e.target.value })}
                 className="w-36"
@@ -127,102 +109,70 @@ export default function AnaliticasPage() {
             </>
           )}
           {isTauri && (
-            <Button onClick={() => void exportCsv().catch(() => {})}>Exportar CSV</Button>
+            <Button onClick={() => void exportCsv().catch(() => {})}>{t("Exportar CSV")}</Button>
           )}
         </div>
       </div>
 
       {error ? (
-        <EmptyState title={error} action={<Button onClick={retry}>Reintentar</Button>} />
+        <EmptyState title={error} action={<Button onClick={retry}>{t("Reintentar")}</Button>} />
       ) : !data ? (
-        <p className="text-sm text-text-muted">{loading ? "Cargando..." : ""}</p>
+        <p className="text-sm text-text-muted">{loading ? t("Cargando...") : ""}</p>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-            <KpiCard label="Cobrado" value={money(data.collected)} tone="success" />
-            <KpiCard label="Facturado" value={money(data.billed)} />
-            <KpiCard label="Ticket promedio" value={money(data.averageTicket)} />
+            <KpiCard label={t("Cobrado")} value={money(data.collected)} tone="success" />
+            <KpiCard label={t("Facturado")} value={money(data.billed)} />
+            <KpiCard label={t("Ticket promedio")} value={money(data.averageTicket)} />
             <KpiCard
-              label="Tarifa por hora"
+              label={t("Tarifa por hora")}
               value={data.hourlyRate === null ? "—" : money(data.hourlyRate)}
-              hint={data.hourlyRate === null ? "Registrá tiempo en Enfoque" : undefined}
+              hint={data.hourlyRate === null ? t("Registrá tiempo en Enfoque") : undefined}
             />
           </div>
 
           <Card>
-            <CardTitle>Facturado y cobrado por mes</CardTitle>
+            <CardTitle>{t("Facturado y cobrado por mes")}</CardTitle>
             {data.revenueByMonth.length === 0 ? (
-              <EmptyState title="Sin datos en este rango." />
+              <EmptyState title={t("Sin datos en este rango.")} />
             ) : (
-              <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={data.revenueByMonth}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-                  <XAxis dataKey="month" {...axis} />
-                  <YAxis {...axis} />
-                  <Tooltip {...tooltip} formatter={(v) => money(Number(v))} />
-                  <Legend />
-                  <Bar
-                    dataKey="billed"
-                    name="Facturado"
-                    fill="var(--accent)"
-                    radius={[4, 4, 0, 0]}
-                  />
-                  <Bar
-                    dataKey="collected"
-                    name="Cobrado"
-                    fill="var(--success)"
-                    radius={[4, 4, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+              <MonthlyRevenue data={data.revenueByMonth} />
             )}
           </Card>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <CardTitle>Facturado por cliente (top 10)</CardTitle>
+              <CardTitle>{t("Facturado por cliente (top 10)")}</CardTitle>
               {data.revenueByClient.length === 0 ? (
-                <EmptyState title="Sin datos en este rango." />
+                <EmptyState title={t("Sin datos en este rango.")} />
               ) : (
-                <ResponsiveContainer width="100%" height={240}>
-                  <BarChart data={data.revenueByClient} layout="vertical">
-                    <XAxis type="number" {...axis} />
-                    <YAxis type="category" dataKey="client" width={90} {...axis} />
-                    <Tooltip {...tooltip} formatter={(v) => money(Number(v))} />
-                    <Bar
-                      dataKey="amount"
-                      name="Facturado"
-                      fill="var(--accent)"
-                      radius={[0, 4, 4, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
+                <ClientRevenue data={data.revenueByClient} />
               )}
             </Card>
             <Card>
-              <CardTitle>Tiempo de entrega</CardTitle>
+              <CardTitle>{t("Tiempo de entrega")}</CardTitle>
               {data.deliverySample === 0 ? (
-                <EmptyState title="Sin proyectos terminados con fecha en este rango." />
+                <EmptyState title={t("Sin proyectos terminados con fecha en este rango.")} />
               ) : (
                 <div className="flex gap-8 py-4">
                   <div>
-                    <p className="text-xs text-text-muted">Estimado promedio</p>
+                    <p className="text-xs text-text-muted">{t("Estimado promedio")}</p>
                     <p className="text-2xl font-semibold">{data.avgEstimatedDays?.toFixed(1)} d</p>
                   </div>
                   <div>
-                    <p className="text-xs text-text-muted">Real promedio</p>
+                    <p className="text-xs text-text-muted">{t("Real promedio")}</p>
                     <p className="text-2xl font-semibold">{data.avgActualDays?.toFixed(1)} d</p>
                   </div>
                 </div>
               )}
             </Card>
-            <Distribution title="Por estado" buckets={data.byStatus} labels={STATUS_LABELS} />
+            <Distribution title={t("Por estado")} buckets={data.byStatus} labels={STATUS_LABELS} />
             <Distribution
-              title="Por dificultad"
+              title={t("Por dificultad")}
               buckets={data.byDifficulty}
               labels={DIFFICULTY_LABELS}
             />
-            <Distribution title="Por tamaño" buckets={data.bySize} labels={SIZE_LABELS} />
+            <Distribution title={t("Por tamaño")} buckets={data.bySize} labels={SIZE_LABELS} />
           </div>
         </>
       )}

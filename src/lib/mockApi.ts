@@ -8,6 +8,7 @@ import { RULES } from "@/lib/constants";
 import { daysUntil, toDateString } from "@/lib/dates";
 import type {
   Activity,
+  Conversion,
   ChecklistItem,
   ChecklistTemplate,
   Payment,
@@ -20,6 +21,11 @@ import type {
 
 const KEY = "commission-suite-mock-db-v2";
 
+const MOCK_TARGETS: Record<string, string[]> = {
+  png: ["jpg", "webp", "avif"],
+  csv: ["xlsx", "json"],
+};
+
 interface Db {
   projects: Project[];
   checklist: ChecklistItem[];
@@ -31,6 +37,8 @@ interface Db {
   templates: ChecklistTemplate[];
   clients: { id: string; name: string; contact: string; notes: string }[];
   settings: Record<string, string>;
+  backgrounds: { name: string; path: string }[];
+  conversions: Conversion[];
 }
 
 const empty = (): Db => ({
@@ -44,6 +52,8 @@ const empty = (): Db => ({
   templates: [{ id: "tpl-3d", name: "Modelado 3D", items: RULES.defaultChecklist }],
   clients: [],
   settings: {},
+  backgrounds: [],
+  conversions: [],
 });
 
 function load(): Db {
@@ -426,6 +436,62 @@ export const mockApi: Api = {
     logError: async (message) => console.error(message),
     checkUpdate: async () => null,
     installUpdate: async () => {},
+  },
+  // The browser preview only simulates conversions; no file is produced.
+  converter: {
+    targets: async (extension) =>
+      (MOCK_TARGETS[extension] ?? []).map((ext) => ({
+        ext,
+        engine: "native" as const,
+        ready: true,
+      })),
+    convert: (_job, inputPath, to) =>
+      tx((db) => {
+        const [stem, from = ""] = inputPath.split(/\.(?=[^.]*$)/);
+        const item: Conversion = {
+          id: crypto.randomUUID(),
+          sourceName: inputPath,
+          name: `${stem}.${to}`,
+          from,
+          to,
+          size: 1024,
+          files: 1,
+          createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+          saved: false,
+        };
+        db.conversions.unshift(item);
+        return item;
+      }),
+    list: () => tx((db) => db.conversions),
+    save: (id) =>
+      tx((db) => {
+        const item = db.conversions.find((c) => c.id === id);
+        if (item) item.saved = true;
+      }),
+    remove: (id) =>
+      tx((db) => {
+        db.conversions = db.conversions.filter((c) => c.id !== id);
+      }),
+    clear: () =>
+      tx((db) => {
+        db.conversions = [];
+      }),
+  },
+  backgrounds: {
+    list: () => tx((db) => db.backgrounds),
+    // In the browser the "path" is a data URL picked with a file input.
+    add: (sourcePath) =>
+      tx((db) => {
+        const item = { name: `fondo-${db.backgrounds.length + 1}`, path: sourcePath };
+        db.backgrounds.push(item);
+        return item;
+      }),
+    remove: (name) =>
+      tx((db) => {
+        db.backgrounds = db.backgrounds.filter((b) => b.name !== name);
+      }),
+    openFolder: async () => {},
   },
   backup: {
     export: async (path) => path,

@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/Button";
@@ -16,6 +17,7 @@ const NAV: { id: Section; label: string; icon: string }[] = [
   { id: "proyectos", label: "Proyectos", icon: "▤" },
   { id: "enfoque", label: "Enfoque", icon: "◎" },
   { id: "analiticas", label: "Analíticas", icon: "▲" },
+  { id: "herramientas", label: "Herramientas", icon: "⇄" },
   { id: "ajustes", label: "Ajustes", icon: "⚙" },
 ];
 
@@ -54,8 +56,8 @@ function Search() {
     <div className="relative">
       <TextInput
         id="global-search"
-        aria-label="Buscar proyectos, clientes y notas"
-        placeholder="Buscar  /"
+        aria-label={t("Buscar proyectos, clientes y notas")}
+        placeholder={t("Buscar  /")}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
@@ -69,7 +71,7 @@ function Search() {
       {query.trim() && (
         <div className="glass-strong absolute left-0 top-full z-30 mt-1 w-72 rounded-xl p-1 shadow-xl">
           {results.length === 0 && (
-            <p className="px-3 py-2 text-xs text-text-muted">Sin resultados</p>
+            <p className="px-3 py-2 text-xs text-text-muted">{t("Sin resultados")}</p>
           )}
           {results.map((r) => (
             <button
@@ -101,14 +103,14 @@ function MiniTimer({ collapsed }: { collapsed: boolean }) {
     <button
       type="button"
       onClick={() => go({ section: "enfoque" })}
-      aria-label="Ver temporizador"
+      aria-label={t("Ver temporizador")}
       className="mt-auto cursor-pointer rounded-lg bg-accent-muted px-2 py-2 text-left"
     >
       <span className="block text-sm font-semibold tabular-nums">
         {focus.finished ? "✓" : formatClock(left)}
       </span>
       {!collapsed && (
-        <span className="block truncate text-xs text-text-muted">{name ?? "Enfoque"}</span>
+        <span className="block truncate text-xs text-text-muted">{name ?? t("Enfoque")}</span>
       )}
     </button>
   );
@@ -124,7 +126,7 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "glass relative z-20 flex h-full shrink-0 flex-col gap-2 rounded-none border-y-0 border-l-0 p-3",
+        "glass relative z-20 my-3 ml-3 flex shrink-0 flex-col gap-2 p-3",
         collapsed ? "w-16" : "w-56",
       )}
     >
@@ -132,7 +134,7 @@ export function Sidebar() {
         {!collapsed && <h1 className="truncate text-sm font-semibold">Commission Suite</h1>}
         <button
           type="button"
-          aria-label={collapsed ? "Expandir menú" : "Contraer menú"}
+          aria-label={collapsed ? t("Expandir menú") : t("Contraer menú")}
           onClick={() => setPref("ui.sidebar_collapsed", collapsed ? "false" : "true")}
           className="cursor-pointer rounded-md px-2 py-1 text-text-muted hover:text-text-primary"
         >
@@ -143,11 +145,11 @@ export function Sidebar() {
       {!collapsed && <Search />}
       <Button
         variant="primary"
-        aria-label="Nuevo proyecto"
+        aria-label={t("Nuevo proyecto")}
         onClick={() => openEditor("new")}
         className="px-2"
       >
-        {collapsed ? "+" : "+ Nuevo proyecto"}
+        {collapsed ? "+" : t("+ Nuevo proyecto")}
       </Button>
 
       <nav className="mt-2 flex flex-col gap-1">
@@ -157,7 +159,7 @@ export function Sidebar() {
             <button
               key={item.id}
               type="button"
-              aria-label={item.label}
+              aria-label={t(item.label)}
               aria-current={active ? "page" : undefined}
               onClick={() => go({ section: item.id })}
               className={cn(
@@ -169,13 +171,12 @@ export function Sidebar() {
                 <motion.span
                   layoutId="sidebar-active"
                   className="absolute inset-0 rounded-lg bg-bg-3"
-                  transition={{ type: "spring", stiffness: 400, damping: 32 }}
                 />
               )}
               <span aria-hidden className="relative w-4 text-center">
                 {item.icon}
               </span>
-              {!collapsed && <span className="relative">{item.label}</span>}
+              {!collapsed && <span className="relative">{t(item.label)}</span>}
             </button>
           );
         })}

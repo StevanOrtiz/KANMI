@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { useState } from "react";
 import {
   DndContext,
@@ -61,7 +62,7 @@ function Row({ item, editing, child, onToggle, onRename, onRemove, onAddChild }:
       {editing && (
         <button
           type="button"
-          aria-label={`Mover ${item.label}`}
+          aria-label={t("Mover {0}", item.label)}
           className="cursor-grab text-text-muted"
           {...attributes}
           {...listeners}
@@ -73,22 +74,22 @@ function Row({ item, editing, child, onToggle, onRename, onRemove, onAddChild }:
         type="checkbox"
         checked={item.done}
         onChange={onToggle}
-        aria-label={item.label}
+        aria-label={t(item.label)}
         className="mt-0.5 h-4 w-4 cursor-pointer accent-accent"
       />
       <div className="min-w-0 flex-1">
         {renaming === null ? (
           <p
-            title="Doble clic para renombrar"
+            title={t("Doble clic para renombrar")}
             onDoubleClick={() => setRenaming(item.label)}
             className={cn("text-sm", item.done && "text-text-muted line-through")}
           >
-            {item.label}
+            {t(item.label)}
           </p>
         ) : (
           <TextInput
             autoFocus
-            aria-label="Nombre del paso"
+            aria-label={t("Nombre del paso")}
             value={renaming}
             onChange={(e) => setRenaming(e.target.value)}
             onBlur={commit}
@@ -104,7 +105,7 @@ function Row({ item, editing, child, onToggle, onRename, onRemove, onAddChild }:
         )}
         {(item.dueDate || item.estimateHours != null) && (
           <p className="text-xs text-text-muted">
-            {item.dueDate && `Para el ${formatDate(item.dueDate, locale)}`}
+            {item.dueDate && t("Para el {0}", formatDate(item.dueDate, locale))}
             {item.dueDate && item.estimateHours != null && " · "}
             {item.estimateHours != null && `~${item.estimateHours} h`}
           </p>
@@ -118,7 +119,7 @@ function Row({ item, editing, child, onToggle, onRename, onRemove, onAddChild }:
               onClick={onAddChild}
               className="cursor-pointer text-xs text-text-muted hover:text-text-primary"
             >
-              + Subtarea
+              {t("+ Subtarea")}
             </button>
           )}
           <button
@@ -126,7 +127,7 @@ function Row({ item, editing, child, onToggle, onRename, onRemove, onAddChild }:
             onClick={onRemove}
             className="cursor-pointer text-xs text-text-muted hover:text-danger"
           >
-            Quitar
+            {t("Quitar")}
           </button>
         </>
       )}
@@ -208,13 +209,13 @@ export function ChecklistCard({
       <CardTitle
         action={
           <Button variant="ghost" className="py-1 text-xs" onClick={() => setEditing((e) => !e)}>
-            {editing ? "Listo" : "Editar pasos"}
+            {editing ? t("Listo") : t("Editar pasos")}
           </Button>
         }
       >
-        Checklist
+        {t("Checklist")}
       </CardTitle>
-      {rows.length === 0 && <EmptyState title="Todavía no hay pasos. Agregá el primero." />}
+      {rows.length === 0 && <EmptyState title={t("Todavía no hay pasos. Agregá el primero.")} />}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={reorder}>
         <SortableContext items={rows.map((r) => r.id)} strategy={verticalListSortingStrategy}>
           <ul>
@@ -246,19 +247,19 @@ export function ChecklistCard({
       {(editing || rows.length === 0) && (
         <form onSubmit={add} className="mt-3 flex gap-2">
           <TextInput
-            aria-label="Nuevo paso"
+            aria-label={t("Nuevo paso")}
             placeholder={
               parentId
-                ? `Subtarea de “${items.find((i) => i.id === parentId)?.label}”...`
-                : "Agregar paso..."
+                ? t("Subtarea de “{0}”...", items.find((i) => i.id === parentId)?.label)
+                : t("Agregar paso...")
             }
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
-          <Button type="submit">Agregar</Button>
+          <Button type="submit">{t("Agregar")}</Button>
           {parentId && (
             <Button variant="ghost" onClick={() => setParentId(null)}>
-              Cancelar
+              {t("Cancelar")}
             </Button>
           )}
         </form>

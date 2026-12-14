@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 /** Calendar dates are plain `YYYY-MM-DD` strings. `new Date("2026-12-20")` is
  * UTC midnight, which is the previous day west of Greenwich, so every date
  * goes through these helpers. */
@@ -28,13 +29,13 @@ export function formatDate(
   locale = "es-CO",
   options: Intl.DateTimeFormatOptions = { day: "2-digit", month: "short", year: "numeric" },
 ): string {
-  if (!value) return "Sin fecha";
+  if (!value) return t("Sin fecha");
   return new Intl.DateTimeFormat(locale, options).format(parseLocalDate(value));
 }
 
 export function relativeDays(days: number): string {
-  if (days === 0) return "Hoy";
-  if (days === 1) return "Mañana";
-  if (days === -1) return "Ayer";
-  return days < 0 ? `Hace ${-days} días` : `En ${days} días`;
+  if (days === 0) return t("Hoy");
+  if (days === 1) return t("Mañana");
+  if (days === -1) return t("Ayer");
+  return days < 0 ? t("Hace {0} días", -days) : t("En {0} días", days);
 }

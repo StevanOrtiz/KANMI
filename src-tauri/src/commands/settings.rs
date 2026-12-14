@@ -4,11 +4,22 @@ use crate::error::{AppError, AppResult};
 use crate::startup::{self, ShortcutStatus};
 use std::collections::HashMap;
 use std::io::Write;
+use tauri::Manager;
 use tauri::{AppHandle, State};
 
 #[tauri::command]
-pub fn set_setting(db: State<DbConnection>, key: String, value: String) -> AppResult<()> {
+pub fn set_setting(
+    app: AppHandle,
+    db: State<DbConnection>,
+    key: String,
+    value: String,
+) -> AppResult<()> {
     write_setting(&db.lock(), &key, &value)?;
+    if key == "general.locale" {
+        if let Some(menu) = app.try_state::<crate::i18n::TrayMenu>() {
+            menu.translate(crate::i18n::is_english(&value));
+        }
+    }
     Ok(())
 }
 

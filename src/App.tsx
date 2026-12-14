@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { MotionConfig, useReducedMotion } from "framer-motion";
+import { Background } from "@/components/Background";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ProjectEditor } from "@/components/ProjectEditor";
 import {
@@ -13,8 +14,11 @@ import { Modal } from "@/components/ui/Overlay";
 import { Toaster } from "@/components/ui/Toaster";
 import { api } from "@/lib/api";
 import { HOTKEYS, useHotkeys } from "@/lib/hotkeys";
+import { setLanguage, t, translate } from "@/lib/i18n";
+import { installGlassLight, soft } from "@/lib/motion";
 import { onBackend } from "@/lib/platform";
 import { FocusPage } from "@/pages/FocusPage";
+import { HerramientasPage } from "@/pages/HerramientasPage";
 import { InicioPage } from "@/pages/InicioPage";
 import { ProyectosPage } from "@/pages/proyectos/ProyectosPage";
 import { SettingsPage } from "@/pages/SettingsPage";
@@ -31,6 +35,7 @@ const PAGES: Record<Section, { name: string; Page: React.ComponentType }> = {
   proyectos: { name: "Proyectos", Page: ProyectosPage },
   enfoque: { name: "Enfoque", Page: FocusPage },
   analiticas: { name: "Analíticas", Page: AnaliticasPage },
+  herramientas: { name: "Herramientas", Page: HerramientasPage },
   ajustes: { name: "Ajustes", Page: SettingsPage },
 };
 
@@ -58,6 +63,15 @@ export default function App() {
   const reducedByOs = useReducedMotion();
   const [help, setHelp] = useState(false);
   useTheme();
+  const locale = usePrefsStore((s) => s.prefs["general.locale"]);
+  // Set before the children render; the key below redraws them all.
+  setLanguage(locale);
+  const language = locale.slice(0, 2);
+  const still = animation !== "full" || !!reducedByOs;
+  useEffect(() => {
+    document.documentElement.dataset.motion = still ? "off" : "full";
+  }, [still]);
+  useEffect(installGlassLight, []);
   useHotkeys(useCallback(() => setHelp(true), []));
 
   useEffect(() => {
@@ -74,7 +88,7 @@ export default function App() {
   useEffect(() => {
     void api.app.info().then(
       ({ shortcutError }) => {
-        if (shortcutError) toast.error(`${shortcutError}. Cambialo en Ajustes.`);
+        if (shortcutError) toast.error(t("{0}. Cambialo en Ajustes.", translate(shortcutError)));
       },
       () => {},
     );
@@ -97,13 +111,9 @@ export default function App() {
   const shown = visited.includes(section) ? visited : [...visited, section];
 
   return (
-    <MotionConfig reducedMotion={animation !== "full" || reducedByOs ? "always" : "never"}>
-      <div className="backdrop" aria-hidden>
-        <span />
-        <span />
-        <span />
-      </div>
-      <div className="app-shell relative flex h-screen w-screen overflow-hidden">
+    <MotionConfig reducedMotion={still ? "always" : "never"} transition={soft}>
+      <Background />
+      <div key={language} className="app-shell relative flex h-screen w-screen overflow-hidden">
         <Sidebar />
         <div className="app-main flex min-w-0 flex-1 flex-col">
           <UpdateBanner />
@@ -111,8 +121,18 @@ export default function App() {
             const { name, Page } = PAGES[id];
             return (
               <main key={id} hidden={id !== section} className="app-main flex-1 overflow-y-auto">
-                <ErrorBoundary name={name}>
-                  <Suspense fallback={<p className="p-6 text-sm text-text-muted">Cargando...</p>}>
+                <ErrorBoundary name={t(name)}>
+                  <Suspense
+                    fallback={
+                      <div
+                        role="status"
+                        aria-label={t("Cargando")}
+                        className="p-6 flex justify-center py-6"
+                      >
+                        <span className="spinner" />
+                      </div>
+                    }
+                  >
                     <Page />
                   </Suspense>
                 </ErrorBoundary>
@@ -124,13 +144,13 @@ export default function App() {
       <ProjectEditor />
       <QuickCaptureModal onSaved={() => void refresh().catch(() => {})} />
       <ReminderOverlay />
-      <Modal open={help} onClose={() => setHelp(false)} label="Atajos de teclado">
-        <h3 className="mb-3 text-base font-semibold">Atajos de teclado</h3>
+      <Modal open={help} onClose={() => setHelp(false)} label={t("Atajos de teclado")}>
+        <h3 className="mb-3 text-base font-semibold">{t("Atajos de teclado")}</h3>
         <dl className="grid grid-cols-[4rem_1fr] gap-y-2 text-sm">
           {HOTKEYS.map(([key, what]) => (
             <div key={key} className="contents">
               <dt className="font-mono text-text-muted">{key}</dt>
-              <dd>{what}</dd>
+              <dd>{t(what)}</dd>
             </div>
           ))}
         </dl>

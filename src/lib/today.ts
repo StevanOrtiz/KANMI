@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { daysUntil, toDateString } from "@/lib/dates";
 import type { ChecklistItem, Project } from "@/lib/types";
 
@@ -26,7 +27,7 @@ export function todayItems(
         key: `d-${project.id}`,
         kind: "delivery",
         project,
-        title: `Entregar ${project.name}`,
+        title: t("Entregar {0}", project.name),
         subtitle: project.client,
         date,
       });
@@ -37,7 +38,7 @@ export function todayItems(
         key: `u-${project.id}`,
         kind: "update",
         project,
-        title: `Mandar update a ${project.client}`,
+        title: t("Mandar update a {0}", project.client),
         subtitle: project.name,
         date: toDateString(new Date(due)),
       });
@@ -50,7 +51,7 @@ export function todayItems(
       key: `s-${step.id}`,
       kind: "step",
       project,
-      title: step.label,
+      title: t(step.label),
       subtitle: project.name,
       date: step.dueDate,
       stepId: step.id,

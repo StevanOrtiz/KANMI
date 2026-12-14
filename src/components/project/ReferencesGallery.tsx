@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
@@ -64,7 +65,7 @@ export function ReferencesGallery({ projectId, active }: { projectId: string; ac
     if (!isTauri) return input.current?.click();
     const paths = await pickFile({
       multiple: true,
-      filters: [{ name: "Imágenes", extensions: IMAGES }],
+      filters: [{ name: t("Imágenes"), extensions: IMAGES }],
     });
     for (const path of paths ?? []) {
       await api.references.import(projectId, path).catch(() => {});
@@ -94,7 +95,7 @@ export function ReferencesGallery({ projectId, active }: { projectId: string; ac
     }
     setViewing(null);
     retry();
-    toast.success("Referencia borrada");
+    toast.success(t("Referencia borrada"));
   }
 
   return (
@@ -102,11 +103,11 @@ export function ReferencesGallery({ projectId, active }: { projectId: string; ac
       <CardTitle
         action={
           <Button variant="ghost" className="no-print py-1 text-xs" onClick={add}>
-            Agregar
+            {t("Agregar")}
           </Button>
         }
       >
-        Referencias
+        {t("Referencias")}
       </CardTitle>
       <input
         ref={input}
@@ -123,14 +124,14 @@ export function ReferencesGallery({ projectId, active }: { projectId: string; ac
         }}
       />
       {count === 0 ? (
-        <EmptyState title="Arrastrá imágenes aquí o pegalas con Ctrl+V" />
+        <EmptyState title={t("Arrastrá imágenes aquí o pegalas con Ctrl+V")} />
       ) : (
         <div className="grid grid-cols-3 gap-2 lg:grid-cols-4">
           {references.map((r, i) => (
             <button
               key={r.id}
               type="button"
-              aria-label={`Ver referencia ${i + 1}`}
+              aria-label={t("Ver referencia {0}", i + 1)}
               onClick={() => setViewing(i)}
               className="aspect-square cursor-pointer overflow-hidden rounded-lg border border-bg-3 bg-bg-2"
             >
@@ -147,32 +148,32 @@ export function ReferencesGallery({ projectId, active }: { projectId: string; ac
       <Modal
         open={!!current}
         onClose={() => setViewing(null)}
-        label="Visor de referencias"
+        label={t("Visor de referencias")}
         className="w-[90vw] max-w-5xl"
       >
         {current && (
           <>
             <img
               src={toDisplayUrl(current.filePath)}
-              alt={`Referencia ${viewing! + 1} de ${count}`}
+              alt={t("Referencia {0} de {1}", viewing! + 1, count)}
               className="mx-auto max-h-[65vh] object-contain"
             />
             <div className="mt-4 flex items-center justify-between gap-2">
-              <Button aria-label="Anterior" onClick={() => step(-1)}>
+              <Button aria-label={t("Anterior")} onClick={() => step(-1)}>
                 ←
               </Button>
               <span className="text-xs text-text-muted">
                 {viewing! + 1} / {count}
               </span>
-              <Button aria-label="Siguiente" onClick={() => step(1)}>
+              <Button aria-label={t("Siguiente")} onClick={() => step(1)}>
                 →
               </Button>
               <span className="flex-1" />
               <Button variant="danger" onClick={() => void remove(current.id)}>
-                Borrar
+                {t("Borrar")}
               </Button>
               <Button variant="ghost" onClick={() => setViewing(null)}>
-                Cerrar
+                {t("Cerrar")}
               </Button>
             </div>
           </>

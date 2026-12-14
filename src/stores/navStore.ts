@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { morph } from "@/lib/motion";
 
-export type Section = "inicio" | "proyectos" | "enfoque" | "analiticas" | "ajustes";
+export type Section =
+  "inicio" | "proyectos" | "enfoque" | "analiticas" | "herramientas" | "ajustes";
 export type ProjectsView = "kanban" | "lista" | "calendario" | "entregados" | "clientes";
 
 interface Place {
@@ -34,16 +36,19 @@ export const useNavStore = create<NavState>()(
       history: [],
       visited: [],
       editor: null,
+      // Entering or leaving a project morphs its card into the page and back.
       go: (place) =>
-        set((s) => {
-          const current: Place = { section: s.section, view: s.view, projectId: s.projectId };
-          const next: Place = { ...current, projectId: null, ...place };
-          return {
-            ...next,
-            visited: visit(s.visited, next.section),
-            history: [...s.history, current].slice(-30),
-          };
-        }),
+        morph(get().projectId, place.projectId ?? null, () =>
+          set((s) => {
+            const current: Place = { section: s.section, view: s.view, projectId: s.projectId };
+            const next: Place = { ...current, projectId: null, ...place };
+            return {
+              ...next,
+              visited: visit(s.visited, next.section),
+              history: [...s.history, current].slice(-30),
+            };
+          }),
+        ),
       openProject: (id) => get().go({ section: "proyectos", projectId: id }),
       back: () =>
         set((s) => {

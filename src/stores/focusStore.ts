@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { create } from "zustand";
 import { api } from "@/lib/api";
 import { toast } from "@/stores/toastStore";
@@ -31,7 +32,7 @@ function record(s: FocusState, seconds: number) {
   if (!s.projectId || s.startedAt === null || seconds < 1) return;
   void api.time
     .add(s.projectId, s.stepId || null, seconds, new Date(s.startedAt).toISOString())
-    .then(() => toast.success("Tiempo guardado en el proyecto"))
+    .then(() => toast.success(t("Tiempo guardado en el proyecto")))
     .catch(() => {});
 }
 

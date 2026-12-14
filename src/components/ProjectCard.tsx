@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { Badge } from "@/components/ui/Badge";
 import { DueIndicator } from "@/components/DueIndicator";
 import { cn } from "@/lib/cn";
@@ -11,7 +12,7 @@ export function ProjectCard({ project, className }: { project: Project; classNam
   const progress = project.stepsTotal ? project.stepsDone / project.stepsTotal : 0;
   const unpaid = project.paidAmount < project.totalPrice;
   return (
-    <div className={cn("rounded-card border border-bg-3 bg-bg-1 p-3 text-left", className)}>
+    <div data-project={project.id} className={cn("surface p-3 text-left", className)}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{project.name}</p>
@@ -20,8 +21,8 @@ export function ProjectCard({ project, className }: { project: Project; classNam
         {unpaid && (
           <span
             role="img"
-            aria-label="Pago pendiente"
-            title="Pago pendiente"
+            aria-label={t("Pago pendiente")}
+            title={t("Pago pendiente")}
             className="text-warning"
           >
             $
@@ -33,12 +34,12 @@ export function ProjectCard({ project, className }: { project: Project; classNam
           {money(project.totalPrice, project.currency)}
         </span>
         <Badge tone={DIFFICULTY_TONES[project.difficulty]}>
-          {DIFFICULTY_LABELS[project.difficulty]}
+          {t(DIFFICULTY_LABELS[project.difficulty])}
         </Badge>
       </div>
       <div
         role="progressbar"
-        aria-label="Progreso"
+        aria-label={t("Progreso")}
         aria-valuenow={project.stepsDone}
         aria-valuemax={project.stepsTotal}
         className="mt-2 h-1 overflow-hidden rounded-full bg-bg-3"
@@ -49,7 +50,7 @@ export function ProjectCard({ project, className }: { project: Project; classNam
         {project.estimatedDeliveryDate && project.status !== "completed" ? (
           <DueIndicator days={daysUntil(project.estimatedDeliveryDate)} />
         ) : (
-          <span className="text-xs text-text-muted">Sin fecha</span>
+          <span className="text-xs text-text-muted">{t("Sin fecha")}</span>
         )}
         <span className="truncate text-xs text-text-muted">{project.tags.join(" · ")}</span>
       </div>

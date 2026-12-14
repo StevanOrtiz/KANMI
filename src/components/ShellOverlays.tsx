@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 /** App-wide layers: splash, reminder alarm, quick capture and update banner. */
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -38,7 +39,7 @@ export function BootSplash() {
           />
           <p className="text-sm font-semibold uppercase tracking-[0.35em]">Commission Suite</p>
           <Button variant="ghost" onClick={() => setVisible(false)} autoFocus>
-            Saltar
+            {t("Saltar")}
           </Button>
         </motion.div>
       )}
@@ -57,15 +58,15 @@ export function ReminderOverlay() {
   }
 
   return (
-    <Modal open={visible} onClose={acknowledge} label="Recordatorio">
+    <Modal open={visible} onClose={acknowledge} label={t("Recordatorio")}>
       <div className="flex flex-col items-center gap-3 text-center">
         <span className="text-4xl">⏰</span>
-        <h2 className="text-lg font-semibold">Tenés pendientes esperando</h2>
+        <h2 className="text-lg font-semibold">{t("Tenés pendientes esperando")}</h2>
         <p className="text-sm text-text-secondary">
-          Revisá las entregas cercanas y los proyectos sin movimiento.
+          {t("Revisá las entregas cercanas y los proyectos sin movimiento.")}
         </p>
         <Button variant="danger" onClick={acknowledge} className="w-full">
-          Ya lo vi
+          {t("Ya lo vi")}
         </Button>
       </div>
     </Modal>
@@ -109,25 +110,27 @@ export function QuickCaptureModal({ onSaved }: { onSaved: () => void }) {
   }
 
   return (
-    <Modal open={open} onClose={() => setOpen(false)} label="Captura rápida">
+    <Modal open={open} onClose={() => setOpen(false)} label={t("Captura rápida")}>
       {saved ? (
         <div role="status">
-          <p className="text-sm font-medium text-success">Guardado en la bandeja ✓</p>
+          <p className="text-sm font-medium text-success">{t("Guardado en la bandeja ✓")}</p>
           <p className="mt-1 text-xs text-text-muted">
-            Clasificalo después desde Inicio (tecla 1).
+            {t("Clasificalo después desde Inicio (tecla 1).")}
           </p>
         </div>
       ) : (
         <form onSubmit={submit}>
           <input
             autoFocus
-            aria-label="Nota rápida"
+            aria-label={t("Nota rápida")}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Anotá la idea y seguí con lo tuyo..."
+            placeholder={t("Anotá la idea y seguí con lo tuyo...")}
             className="w-full bg-transparent text-sm outline-none placeholder:text-text-muted"
           />
-          <p className="mt-2 text-xs text-text-muted">Enter para guardar · Esc para cerrar</p>
+          <p className="mt-2 text-xs text-text-muted">
+            {t("Enter para guardar · Esc para cerrar")}
+          </p>
         </form>
       )}
     </Modal>
@@ -146,7 +149,10 @@ export function UpdateBanner() {
       role="status"
       className="no-print flex items-center justify-between gap-3 border-b border-bg-3 bg-accent-muted px-6 py-2 text-sm"
     >
-      <span>Hay una versión nueva ({version}).</span>
+      <span>
+        {t("Hay una versión nueva (")}
+        {version}).
+      </span>
       <span className="flex gap-2">
         <Button
           variant="primary"
@@ -156,10 +162,10 @@ export function UpdateBanner() {
             api.app.installUpdate().catch(() => setInstalling(false));
           }}
         >
-          {installing ? "Instalando..." : "Instalar ahora"}
+          {installing ? t("Instalando...") : t("Instalar ahora")}
         </Button>
         <Button variant="ghost" onClick={() => setVersion(null)}>
-          Más tarde
+          {t("Más tarde")}
         </Button>
       </span>
     </div>

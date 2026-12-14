@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { useState } from "react";
 import {
   DndContext,
@@ -23,7 +24,7 @@ function KanbanCard({ project, onOpen }: { project: Project; onOpen: (id: string
       ref={setNodeRef}
       {...attributes}
       {...listeners}
-      aria-label={`${project.name}, ${STATUS_LABELS[project.status]}`}
+      aria-label={`${project.name}, ${t(STATUS_LABELS[project.status])}`}
       className={cn("cursor-grab rounded-card", isDragging && "opacity-40")}
       onClick={() => !isDragging && onOpen(project.id)}
       onKeyDown={(e) => {
@@ -49,14 +50,11 @@ function Column({
   return (
     <section
       ref={setNodeRef}
-      aria-label={STATUS_LABELS[status]}
-      className={cn(
-        "flex w-64 shrink-0 flex-col gap-2 rounded-card border border-bg-3 bg-bg-2 p-2.5",
-        isOver && "border-accent",
-      )}
+      aria-label={t(STATUS_LABELS[status])}
+      className={cn("surface flex w-64 shrink-0 flex-col gap-2 p-2.5", isOver && "border-accent")}
     >
       <h4 className="flex justify-between px-1 text-xs font-semibold text-text-secondary">
-        {STATUS_LABELS[status]}
+        {t(STATUS_LABELS[status])}
         <span className="text-text-muted">{projects.length}</span>
       </h4>
       {projects.map((p) => (

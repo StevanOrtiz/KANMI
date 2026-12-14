@@ -3,6 +3,31 @@
 import type { Project as RawProject } from "./bindings/Project";
 import type { ProjectInput as RawProjectInput } from "./bindings/ProjectInput";
 
+export interface ConversionTarget {
+  ext: string;
+  engine: "ffmpeg" | "libreoffice" | "blender" | "native";
+  /** False when the program it needs is not installed. */
+  ready: boolean;
+}
+
+export interface Conversion {
+  id: string;
+  sourceName: string;
+  name: string;
+  from: string;
+  to: string;
+  size: number;
+  files: number;
+  createdAt: string;
+  expiresAt: string;
+  saved: boolean;
+}
+
+export interface Background {
+  name: string;
+  path: string;
+}
+
 export type { Activity } from "./bindings/Activity";
 export type { Analytics } from "./bindings/Analytics";
 export type { AppInfo } from "./bindings/AppInfo";
