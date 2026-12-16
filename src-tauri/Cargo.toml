@@ -1,6 +1,6 @@
 [package]
 name = "kanmi"
-version = "0.4.1"
+version = "0.4.2"
 description = "Commission management desktop app"
 authors = ["StevanOrtiz"]
 edition = "2021"

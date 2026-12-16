@@ -63,6 +63,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         Err(e) => {
             tracing::error!("database: {e}");
             // Say why instead of closing silently.
+            // The window would call commands with no database behind the dialog.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.hide();
+            }
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Error)
                 .set_title("KANMI")
