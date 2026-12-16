@@ -2555,7 +2555,7 @@ dependencies = [
 
 [[package]]
 name = "kanmi"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.23.1",
  "calamine",
@@ -2563,6 +2563,7 @@ dependencies = [
  "csv",
  "pdf-extract",
  "resvg",
+ "rfd",
  "rodio",
  "rusqlite",
  "rust_xlsxwriter",

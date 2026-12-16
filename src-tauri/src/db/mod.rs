@@ -31,12 +31,47 @@ pub fn open_and_migrate() -> AppResult<Connection> {
     let path = db_path();
     let existed = path.exists();
     let conn = Connection::open(&path)?;
+    if existed {
+        repair_if_damaged(&conn, &path, &backups_dir())?;
+    }
     configure(&conn)?;
     if existed {
         snapshot_before_migration(&conn)?;
     }
     schema::migrate(&conn)?;
     Ok(conn)
+}
+
+fn is_healthy(conn: &Connection) -> bool {
+    conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+        .is_ok_and(|result| result == "ok")
+}
+
+/// A damaged index made the app close on startup. Indexes can be rebuilt from
+/// the tables, so keep a copy of the damaged files and rebuild them.
+fn repair_if_damaged(conn: &Connection, path: &Path, backups: &Path) -> AppResult<()> {
+    conn.busy_timeout(std::time::Duration::from_millis(5000))?;
+    if is_healthy(conn) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(backups)?;
+    let copy = backups.join(format!(
+        "damaged-{}.db",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    ));
+    std::fs::copy(path, &copy)?;
+    let wal = path.with_extension("db-wal");
+    if wal.exists() {
+        std::fs::copy(wal, copy.with_extension("db-wal"))?;
+    }
+    conn.execute_batch("REINDEX; VACUUM;")?;
+    if !is_healthy(conn) {
+        return Err(AppError::Validation(
+            "La base de datos sigue dañada después de repararla.".into(),
+        ));
+    }
+    tracing::warn!("database repaired, damaged copy at {}", copy.display());
+    Ok(())
 }
 
 /// Migrations rewrite real data, so keep a copy of the database first.
@@ -179,6 +214,37 @@ mod tests {
         assert_eq!(compute_next_client_update_due_at(None, 3), None);
         let due = compute_next_client_update_due_at(Some("2026-01-01T00:00:00+00:00"), 3).unwrap();
         assert_eq!(due, "2026-01-04T00:00:00+00:00");
+    }
+
+    #[test]
+    fn damaged_index_is_rebuilt_and_the_original_is_kept() {
+        let dir = std::env::temp_dir().join(format!("kanmi-repair-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("data.db");
+        let conn = Connection::open(&path).unwrap();
+        // Point the index at another column without rebuilding it.
+        conn.execute_batch(
+            "CREATE TABLE t (a, b);
+             CREATE INDEX i ON t (a);
+             INSERT INTO t VALUES (1, 2), (3, 4);
+             PRAGMA writable_schema = ON;
+             UPDATE sqlite_master SET sql = 'CREATE INDEX i ON t (b)' WHERE name = 'i';",
+        )
+        .unwrap();
+        drop(conn);
+        let conn = Connection::open(&path).unwrap();
+        assert!(!is_healthy(&conn));
+
+        repair_if_damaged(&conn, &path, &dir.join("backups")).unwrap();
+
+        assert!(is_healthy(&conn));
+        let rows: i64 = conn
+            .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 2);
+        assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 1);
+        drop(conn);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

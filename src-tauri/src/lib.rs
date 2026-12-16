@@ -58,7 +58,24 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.asset_protocol_scope()
         .allow_directory(&wallpapers, false)?;
 
-    let conn = db::open_and_migrate().inspect_err(|e| tracing::error!("database: {e}"))?;
+    let conn = match db::open_and_migrate() {
+        Ok(conn) => conn,
+        Err(e) => {
+            tracing::error!("database: {e}");
+            // Say why instead of closing silently.
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("KANMI")
+                .set_description(format!(
+                    "No se pudo abrir tu base de datos. No se borró nada.\n\
+                     Your database could not be opened. Nothing was deleted.\n\n\
+                     {}\n\n{e}",
+                    db::app_root_dir().display()
+                ))
+                .show();
+            std::process::exit(1);
+        }
+    };
     if let Err(e) = commands::projects::purge_expired(&conn) {
         tracing::warn!("trash cleanup failed: {e}");
     }
