@@ -1,6 +1,7 @@
 import { t } from "@/lib/i18n";
 /** Right-hand drawer used to create and to edit a project. */
 import { useEffect, useState } from "react";
+import { PackPicker } from "@/components/PackPicker";
 import { Button } from "@/components/ui/Button";
 import { Field, Select, TextArea, TextInput } from "@/components/ui/Field";
 import { ConfirmDialog, Drawer } from "@/components/ui/Overlay";
@@ -15,6 +16,8 @@ import {
   STATUS_LABELS,
   STATUS_ORDER,
 } from "@/lib/constants";
+import { parseQuickProject } from "@/lib/quickAdd";
+import { PACKS, PACK_PREFIX } from "@/lib/packs";
 import { validateProject, type FieldErrors } from "@/lib/schema";
 import { useNavStore } from "@/stores/navStore";
 import { useMoney, usePrefsStore } from "@/stores/prefsStore";
@@ -89,6 +92,7 @@ export function ProjectEditor() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [templates, setTemplates] = useState<ChecklistTemplate[]>([]);
   const [templateId, setTemplateId] = useState("");
+  const [quick, setQuick] = useState("");
   const [saving, setSaving] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const open = target !== null;
@@ -105,12 +109,31 @@ export function ProjectEditor() {
     setInitial(JSON.stringify(next));
     setErrors({});
     setTemplateId("");
+    setQuick("");
     if (target === "new") void api.templates.list().then(setTemplates, () => {});
   }, [target]);
 
   function set<K extends keyof ProjectInput>(key: K, value: ProjectInput[K]) {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
+  }
+
+  const understood = quick.trim() ? parseQuickProject(quick) : null;
+
+  /** Fills the form from the quick line; only what was recognised is touched. */
+  function applyQuick() {
+    if (!understood) return;
+    setForm((f) => ({
+      ...f,
+      name: understood.name || f.name,
+      client: understood.client || f.client,
+      totalPrice: understood.totalPrice ?? f.totalPrice,
+      estimatedDeliveryDate: understood.date ?? f.estimatedDeliveryDate,
+      priority: understood.priority ?? f.priority,
+    }));
+    if (understood.packId) setTemplateId(PACK_PREFIX + understood.packId);
+    setErrors({});
+    setQuick("");
   }
 
   function close() {
@@ -158,6 +181,40 @@ export function ProjectEditor() {
         <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
           <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-5">
             <Section title={t("Básico")}>
+              {creating && (
+                <Field label={t("Línea rápida")}>
+                  <TextInput
+                    value={quick}
+                    onChange={(e) => setQuick(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return;
+                      e.preventDefault();
+                      applyQuick();
+                    }}
+                    placeholder={t("Mapa Volcán · Nova · 850 · viernes")}
+                  />
+                  <p className="mt-1 min-h-4 text-xs text-text-muted">
+                    {understood
+                      ? t(
+                          "Entendí: {0}",
+                          [
+                            understood.packId &&
+                              t(PACKS.find((p) => p.id === understood.packId)?.es ?? ""),
+                            understood.name,
+                            understood.client,
+                            understood.totalPrice != null && String(understood.totalPrice),
+                            understood.date,
+                            understood.priority,
+                          ]
+                            .filter(Boolean)
+                            .join(" · "),
+                        ) +
+                        " — " +
+                        t("Enter para rellenar los campos")
+                      : ""}
+                  </p>
+                </Field>
+              )}
               <Field label={t("Nombre")} error={errors.name}>
                 <TextInput
                   autoFocus
@@ -205,15 +262,22 @@ export function ProjectEditor() {
                   </Select>
                 </Field>
               </div>
+              {creating && (
+                <Field label={t("Tipo de encargo")}>
+                  <PackPicker value={templateId} onChange={setTemplateId} />
+                </Field>
+              )}
               {creating && templates.length > 0 && (
                 <Field label={t("Plantilla de pasos")}>
                   <Select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
                     <option value="">{t("Por defecto")}</option>
-                    {templates.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
+                    {templates
+                      .filter((tpl) => !tpl.id.startsWith(PACK_PREFIX))
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
                   </Select>
                 </Field>
               )}

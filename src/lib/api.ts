@@ -13,6 +13,13 @@ import type {
   ChecklistItem,
   ChecklistTemplate,
   Client,
+  FolderEntry,
+  Game,
+  GameInput,
+  GameItem,
+  GameItemInput,
+  ImageResult,
+  ModelReport,
   MoneySummary,
   Payment,
   PaymentInput,
@@ -21,7 +28,11 @@ import type {
   ProjectReference,
   ProjectStatus,
   QuickCapture,
+  RenameItem,
+  RenameOutcome,
+  ScanResult,
   SearchResult,
+  StudioInfo,
   TimeEntry,
 } from "@/lib/types";
 
@@ -168,6 +179,28 @@ const tauriApi = {
     export: (destinationPath: string) => call<string>("export_backup", { destinationPath }),
     preview: (sourcePath: string) => call<BackupPreview>("preview_backup", { sourcePath }),
     import: (sourcePath: string) => call<void>("import_backup", { sourcePath }),
+  },
+  games: {
+    list: () => call<Game[]>("list_games"),
+    save: (input: GameInput) => call<Game>("save_game", { input }),
+    remove: (id: string) => call<void>("delete_game", { id }),
+    items: (gameId: string) => call<GameItem[]>("list_game_items", { gameId }),
+    saveItem: (input: GameItemInput) => call<GameItem>("save_game_item", { input }),
+    removeItem: (id: string) => call<void>("delete_game_item", { id }),
+    lastScan: (gameId: string) => call<ScanResult | null>("last_scan", { gameId }),
+  },
+  assets: {
+    inspect: (path: string) => call<ModelReport>("inspect_model", { path }),
+    inspectFolder: (dir: string) => call<FolderEntry[]>("inspect_folder", { dir }),
+    exportForRoblox: (input: string, output: string) =>
+      call<ModelReport>("export_for_roblox", { input, output }),
+    prepareImages: (files: string[], preset: string, outDir: string) =>
+      call<ImageResult[]>("prepare_images", { files, preset, outDir }),
+    renameFiles: (items: RenameItem[]) => call<RenameOutcome[]>("rename_files", { items }),
+  },
+  studio: {
+    list: () => call<StudioInfo[]>("studio_list"),
+    scan: (gameId: string) => call<ScanResult>("studio_scan", { gameId }),
   },
   quickCapture: {
     add: (text: string) => call<QuickCapture>("add_quick_capture", { text }),

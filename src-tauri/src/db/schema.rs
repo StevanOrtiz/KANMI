@@ -2,12 +2,13 @@ use crate::rules::rules;
 use rusqlite::{params, Connection};
 
 /// Bump this and add an entry to `MIGRATIONS` when the schema changes.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 type Migration = fn(&Connection) -> rusqlite::Result<()>;
 
-const MIGRATIONS: [Migration; SCHEMA_VERSION as usize] =
-    [create_v1, create_v2, create_v3, create_v4, create_v5];
+const MIGRATIONS: [Migration; SCHEMA_VERSION as usize] = [
+    create_v1, create_v2, create_v3, create_v4, create_v5, create_v6,
+];
 
 /// Each step runs in its own transaction together with its version bump, so a
 /// crash halfway leaves the database exactly at the previous version.
@@ -161,6 +162,41 @@ fn create_v4(conn: &Connection) -> rusqlite::Result<()> {
             ("due_date", "TEXT"),
             ("estimate_hours", "REAL"),
         ],
+    )
+}
+
+/// v6: the Roblox game hub (games, their systems/bugs/notes/releases/checks and Studio scans).
+fn create_v6(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS games (
+            id          TEXT PRIMARY KEY,
+            name        TEXT NOT NULL,
+            place_id    TEXT,
+            notes       TEXT NOT NULL DEFAULT '',
+            created_at  TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS game_items (
+            id          TEXT PRIMARY KEY,
+            game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+            kind        TEXT NOT NULL CHECK (kind IN ('system','bug','idea','release','check','asset')),
+            title       TEXT NOT NULL,
+            body        TEXT NOT NULL DEFAULT '',
+            status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done')),
+            severity    TEXT NOT NULL DEFAULT 'medium',
+            asset_id    TEXT NOT NULL DEFAULT '',
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_game_items_game ON game_items(game_id, kind);
+        CREATE TABLE IF NOT EXISTS game_scans (
+            id          TEXT PRIMARY KEY,
+            game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+            scanned_at  TEXT NOT NULL,
+            data        TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_game_scans_game ON game_scans(game_id, scanned_at);
+        ",
     )
 }
 
@@ -320,6 +356,34 @@ pub fn link_clients(conn: &Connection) -> rusqlite::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The release before the game hub: its data survives and the new tables appear.
+    #[test]
+    fn upgrading_from_v5_keeps_projects_and_adds_the_game_tables() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        conn.execute_batch(
+            "DROP TABLE game_scans; DROP TABLE game_items; DROP TABLE games;
+             PRAGMA user_version = 5;
+             INSERT INTO projects (id,name,client,size,difficulty,status,priority,
+                client_update_interval_days,total_price,upfront_price,created_at,updated_at)
+             VALUES ('p1','Isla','Laura','medium','medium','in_progress','high',3,300,150,
+                '2026-12-01T00:00:00Z','2026-12-01T00:00:00Z');",
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        let kept: i64 = conn
+            .query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept, 1);
+        conn.execute(
+            "INSERT INTO games (id,name,created_at) VALUES ('g1','Kamehouse','2026-12-01')",
+            [],
+        )
+        .unwrap();
+    }
 
     /// A database as written by the first release, migrated to the latest.
     #[test]

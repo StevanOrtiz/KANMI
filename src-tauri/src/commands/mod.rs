@@ -3,6 +3,7 @@ pub mod backgrounds;
 pub mod backup;
 pub mod checklist;
 pub mod data;
+pub mod games;
 pub mod payments;
 pub mod projects;
 pub mod quick_capture;

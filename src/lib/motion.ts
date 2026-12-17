@@ -22,18 +22,28 @@ export function installGlassLight() {
   const down = (e: PointerEvent) => {
     pointer = { x: e.clientX, y: e.clientY };
   };
-  const move = (e: PointerEvent) => {
-    const pane = (e.target as Element).closest?.<HTMLElement>(".surface");
-    if (!pane) return;
+  // One update per frame: reading layout on every raw pointer event is wasteful.
+  let frame = 0;
+  let last: PointerEvent | null = null;
+  const paint = () => {
+    frame = 0;
+    const e = last;
+    const pane = (e?.target as Element | undefined)?.closest?.<HTMLElement>(".surface");
+    if (!e || !pane) return;
     const box = pane.getBoundingClientRect();
     pane.style.setProperty("--mx", `${e.clientX - box.left}px`);
     pane.style.setProperty("--my", `${e.clientY - box.top}px`);
+  };
+  const move = (e: PointerEvent) => {
+    last = e;
+    if (!frame) frame = requestAnimationFrame(paint);
   };
   window.addEventListener("pointerdown", down, true);
   window.addEventListener("pointermove", move, { passive: true });
   return () => {
     window.removeEventListener("pointerdown", down, true);
     window.removeEventListener("pointermove", move);
+    cancelAnimationFrame(frame);
   };
 }
 

@@ -1,0 +1,365 @@
+{
+  "packs": [
+    {
+      "id": "map",
+      "es": "Mapa / Entorno",
+      "en": "Map / Environment",
+      "steps": [
+        {
+          "es": "Planificación y referencias",
+          "en": "Planning and references",
+          "h": 2,
+          "c": [
+            { "es": "Brief y alcance acordados con el cliente", "en": "Brief and scope agreed with the client", "h": 0.5 },
+            { "es": "Referencias y moodboard", "en": "References and moodboard", "h": 1 },
+            { "es": "Dimensiones, escala y presupuesto de partes", "en": "Size, scale and part budget", "h": 0.5 }
+          ]
+        },
+        {
+          "es": "Blockout",
+          "en": "Blockout",
+          "h": 4,
+          "c": [
+            { "es": "Terreno y silueta general", "en": "Terrain and overall silhouette", "h": 2 },
+            { "es": "Rutas, spawns y puntos de interés", "en": "Routes, spawns and points of interest", "h": 1 },
+            { "es": "Prueba de escala con el avatar", "en": "Scale test with the avatar", "h": 1 }
+          ]
+        },
+        {
+          "es": "Modelado de estructuras",
+          "en": "Structure modeling",
+          "h": 8,
+          "c": [
+            { "es": "Estructuras y edificios principales", "en": "Main structures and buildings", "h": 4 },
+            { "es": "Kit modular y piezas repetibles", "en": "Modular kit and repeatable pieces", "h": 3 },
+            { "es": "Colisiones y huecos transitables", "en": "Collisions and walkable gaps", "h": 1 }
+          ]
+        },
+        {
+          "es": "Props y detalle",
+          "en": "Props and detail",
+          "h": 6,
+          "c": [
+            { "es": "Props principales", "en": "Main props", "h": 3 },
+            { "es": "Vegetación y decoración", "en": "Vegetation and decoration", "h": 2 },
+            { "es": "Variación para romper la repetición", "en": "Variation to break repetition", "h": 1 }
+          ]
+        },
+        {
+          "es": "Texturizado y materiales",
+          "en": "Texturing and materials",
+          "h": 5,
+          "c": [
+            { "es": "UVs y trim sheets", "en": "UVs and trim sheets", "h": 2 },
+            { "es": "Texturas PBR y materiales", "en": "PBR textures and materials", "h": 2 },
+            { "es": "Revisar tileado y colores", "en": "Check tiling and colors", "h": 1 }
+          ]
+        },
+        {
+          "es": "Iluminación y ambiente",
+          "en": "Lighting and atmosphere",
+          "h": 3,
+          "c": [
+            { "es": "Lighting, Atmosphere y Sky", "en": "Lighting, Atmosphere and Sky", "h": 1 },
+            { "es": "Postprocesado (Bloom, ColorCorrection)", "en": "Post-processing (Bloom, ColorCorrection)", "h": 1 },
+            { "es": "Probar de día, de noche y en móvil", "en": "Test day, night and on mobile", "h": 1 }
+          ]
+        },
+        {
+          "es": "Optimización",
+          "en": "Optimization",
+          "h": 4,
+          "c": [
+            { "es": "Contar triángulos y partes", "en": "Count triangles and parts", "h": 1 },
+            { "es": "Tamaño de texturas y atlas", "en": "Texture size and atlases", "h": 1 },
+            { "es": "StreamingEnabled y niveles de detalle", "en": "StreamingEnabled and levels of detail", "h": 1 },
+            { "es": "Fidelidad de colisión (CollisionFidelity)", "en": "Collision fidelity (CollisionFidelity)", "h": 1 }
+          ]
+        },
+        {
+          "es": "Exportar e importar a Studio",
+          "en": "Export and import to Studio",
+          "h": 2,
+          "c": [
+            { "es": "Exportar FBX (escala, ejes, nombres)", "en": "Export FBX (scale, axes, names)", "h": 0.5 },
+            { "es": "Importar y ordenar en carpetas", "en": "Import and organize in folders", "h": 1 },
+            { "es": "Anclar partes y revisar pivotes", "en": "Anchor parts and check pivots", "h": 0.5 }
+          ]
+        },
+        {
+          "es": "Prueba y entrega",
+          "en": "Testing and delivery",
+          "h": 3,
+          "c": [
+            { "es": "Playtest en PC y móvil", "en": "Playtest on PC and mobile", "h": 1 },
+            { "es": "Correcciones del cliente", "en": "Client revisions", "h": 1.5 },
+            { "es": "Entrega final y archivos fuente", "en": "Final delivery and source files", "h": 0.5 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weapon",
+      "es": "Arma / Prop",
+      "en": "Weapon / Prop",
+      "steps": [
+        {
+          "es": "Brief y referencias",
+          "en": "Brief and references",
+          "h": 1,
+          "c": [
+            { "es": "Brief y estilo acordados", "en": "Brief and style agreed", "h": 0.5 },
+            { "es": "Referencias de silueta", "en": "Silhouette references", "h": 0.5 }
+          ]
+        },
+        {
+          "es": "Modelo base",
+          "en": "Base model",
+          "h": 3,
+          "c": [
+            { "es": "Silueta y proporciones", "en": "Silhouette and proportions", "h": 1 },
+            { "es": "Detalle de forma", "en": "Shape detail", "h": 1.5 },
+            { "es": "Malla final de pocos polígonos", "en": "Final low-poly mesh", "h": 0.5 }
+          ]
+        },
+        {
+          "es": "UVs y texturas",
+          "en": "UVs and textures",
+          "h": 3,
+          "c": [
+            { "es": "UVs sin estiramientos", "en": "UVs without stretching", "h": 1 },
+            { "es": "Texturas (color, normal, rugosidad)", "en": "Textures (color, normal, roughness)", "h": 1.5 },
+            { "es": "Variantes de color o skins", "en": "Color variants or skins", "h": 0.5 }
+          ]
+        },
+        {
+          "es": "Pivotes y partes móviles",
+          "en": "Pivots and moving parts",
+          "h": 2,
+          "c": [
+            { "es": "Pivote y agarre (Grip) correctos", "en": "Correct pivot and Grip", "h": 0.5 },
+            { "es": "Attachments (Muzzle, Handle)", "en": "Attachments (Muzzle, Handle)", "h": 0.5 },
+            { "es": "Partes móviles separadas", "en": "Separate moving parts", "h": 1 }
+          ]
+        },
+        {
+          "es": "Optimización",
+          "en": "Optimization",
+          "h": 1.5,
+          "c": [
+            { "es": "Triángulos dentro del límite", "en": "Triangles within the limit", "h": 0.5 },
+            { "es": "Texturas al tamaño mínimo necesario", "en": "Textures at the smallest needed size", "h": 1 }
+          ]
+        },
+        {
+          "es": "Exportar e importar a Studio",
+          "en": "Export and import to Studio",
+          "h": 1.5,
+          "c": [
+            { "es": "Exportar FBX (escala, ejes, nombres)", "en": "Export FBX (scale, axes, names)", "h": 0.5 },
+            { "es": "Probar como Tool en Studio", "en": "Test as a Tool in Studio", "h": 1 }
+          ]
+        },
+        {
+          "es": "Entrega",
+          "en": "Delivery",
+          "h": 1,
+          "c": [
+            { "es": "Correcciones del cliente", "en": "Client revisions", "h": 0.5 },
+            { "es": "Entrega final y archivos fuente", "en": "Final delivery and source files", "h": 0.5 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reskin",
+      "es": "Reskin",
+      "en": "Reskin",
+      "steps": [
+        {
+          "es": "Brief del cambio",
+          "en": "Change brief",
+          "h": 0.5,
+          "c": [
+            { "es": "Qué cambia y qué se queda igual", "en": "What changes and what stays", "h": 0.5 }
+          ]
+        },
+        {
+          "es": "Paleta y estilo",
+          "en": "Palette and style",
+          "h": 1.5,
+          "c": [
+            { "es": "Paleta y materiales nuevos", "en": "New palette and materials", "h": 1 },
+            { "es": "Aprobación del cliente", "en": "Client approval", "h": 0.5 }
+          ]
+        },
+        {
+          "es": "Aplicar el nuevo estilo",
+          "en": "Apply the new style",
+          "h": 4,
+          "c": [
+            { "es": "Reemplazar texturas y colores", "en": "Replace textures and colors", "h": 3 },
+            { "es": "Ajustar iluminación al nuevo estilo", "en": "Adjust lighting to the new style", "h": 1 }
+          ]
+        },
+        {
+          "es": "Revisión y entrega",
+          "en": "Review and delivery",
+          "h": 1,
+          "c": [
+            { "es": "Revisar consistencia en todo el lugar", "en": "Check consistency across the place", "h": 0.5 },
+            { "es": "Entrega final", "en": "Final delivery", "h": 0.5 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "clothing",
+      "es": "Ropa / UGC",
+      "en": "Clothing / UGC",
+      "steps": [
+        {
+          "es": "Plantilla y referencias",
+          "en": "Template and references",
+          "h": 1,
+          "c": [
+            { "es": "Plantilla del tipo de prenda", "en": "Template for the garment type", "h": 0.5 },
+            { "es": "Referencias de diseño", "en": "Design references", "h": 0.5 }
+          ]
+        },
+        {
+          "es": "Diseño y textura",
+          "en": "Design and texture",
+          "h": 4,
+          "c": [
+            { "es": "Diseño frontal y trasero", "en": "Front and back design", "h": 2 },
+            { "es": "Mangas, laterales y costuras", "en": "Sleeves, sides and seams", "h": 1.5 },
+            { "es": "Variantes de color", "en": "Color variants", "h": 0.5 }
+          ]
+        },
+        {
+          "es": "Prueba en avatar",
+          "en": "Avatar test",
+          "h": 1,
+          "c": [
+            { "es": "Probar en distintos cuerpos", "en": "Test on different bodies", "h": 1 }
+          ]
+        },
+        {
+          "es": "Normas y entrega",
+          "en": "Rules and delivery",
+          "h": 1,
+          "c": [
+            { "es": "Cumple las normas de subida", "en": "Meets upload rules", "h": 0.5 },
+            { "es": "Entrega final", "en": "Final delivery", "h": 0.5 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ui",
+      "es": "UI / Interfaz",
+      "en": "UI / Interface",
+      "steps": [
+        {
+          "es": "Brief y flujo de pantallas",
+          "en": "Brief and screen flow",
+          "h": 2,
+          "c": [
+            { "es": "Lista de pantallas y estados", "en": "List of screens and states", "h": 1 },
+            { "es": "Flujo entre pantallas", "en": "Flow between screens", "h": 1 }
+          ]
+        },
+        {
+          "es": "Estilo y componentes",
+          "en": "Style and components",
+          "h": 4,
+          "c": [
+            { "es": "Paleta, tipografía e iconos", "en": "Palette, typography and icons", "h": 2 },
+            { "es": "Botones, paneles y listas", "en": "Buttons, panels and lists", "h": 2 }
+          ]
+        },
+        {
+          "es": "Maquetado adaptable",
+          "en": "Responsive layout",
+          "h": 5,
+          "c": [
+            { "es": "Tamaños con Scale y UIAspectRatio", "en": "Sizes with Scale and UIAspectRatio", "h": 2 },
+            { "es": "Layouts (UIListLayout, UIGridLayout)", "en": "Layouts (UIListLayout, UIGridLayout)", "h": 2 },
+            { "es": "Zonas seguras y notch", "en": "Safe areas and notch", "h": 1 }
+          ]
+        },
+        {
+          "es": "Animaciones y estados",
+          "en": "Animations and states",
+          "h": 3,
+          "c": [
+            { "es": "Hover, pulsado y desactivado", "en": "Hover, pressed and disabled", "h": 1.5 },
+            { "es": "Transiciones entre pantallas", "en": "Transitions between screens", "h": 1.5 }
+          ]
+        },
+        {
+          "es": "Prueba y entrega",
+          "en": "Testing and delivery",
+          "h": 2,
+          "c": [
+            { "es": "Probar en móvil, tablet y consola", "en": "Test on mobile, tablet and console", "h": 1 },
+            { "es": "Correcciones y entrega final", "en": "Revisions and final delivery", "h": 1 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "system",
+      "es": "Sistema / Script",
+      "en": "System / Script",
+      "steps": [
+        {
+          "es": "Diseño y alcance",
+          "en": "Design and scope",
+          "h": 2,
+          "c": [
+            { "es": "Qué hace el sistema y qué no", "en": "What the system does and does not do", "h": 1 },
+            { "es": "Datos y remotos necesarios", "en": "Data and remotes needed", "h": 1 }
+          ]
+        },
+        {
+          "es": "Servidor",
+          "en": "Server",
+          "h": 6,
+          "c": [
+            { "es": "Lógica y reglas del servidor", "en": "Server logic and rules", "h": 4 },
+            { "es": "Guardado de datos seguro", "en": "Safe data saving", "h": 2 }
+          ]
+        },
+        {
+          "es": "Cliente",
+          "en": "Client",
+          "h": 4,
+          "c": [
+            { "es": "Entrada (teclado, táctil y mando)", "en": "Input (keyboard, touch and gamepad)", "h": 2 },
+            { "es": "Respuesta visual y sonora", "en": "Visual and audio feedback", "h": 2 }
+          ]
+        },
+        {
+          "es": "Seguridad",
+          "en": "Security",
+          "h": 2,
+          "c": [
+            { "es": "Validar todos los remotos", "en": "Validate every remote", "h": 1.5 },
+            { "es": "Límites de frecuencia", "en": "Rate limits", "h": 0.5 }
+          ]
+        },
+        {
+          "es": "Pruebas y entrega",
+          "en": "Testing and delivery",
+          "h": 3,
+          "c": [
+            { "es": "Probar con varios jugadores", "en": "Test with several players", "h": 1.5 },
+            { "es": "Documentar y entregar", "en": "Document and deliver", "h": 1.5 }
+          ]
+        }
+      ]
+    }
+  ]
+}

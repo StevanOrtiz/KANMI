@@ -236,3 +236,177 @@ model!(
         autostart: bool,
     }
 );
+
+model!(
+    struct Game {
+        id: String,
+        name: String,
+        place_id: Option<String>,
+        notes: String,
+        created_at: String,
+        open_bugs: i64,
+        systems: i64,
+        checks_done: i64,
+        checks_total: i64,
+    }
+);
+
+model!(
+    struct GameInput {
+        id: Option<String>,
+        name: String,
+        place_id: Option<String>,
+        notes: String,
+    }
+);
+
+model!(
+    struct GameItem {
+        id: String,
+        game_id: String,
+        kind: String,
+        title: String,
+        body: String,
+        status: String,
+        severity: String,
+        asset_id: String,
+        created_at: String,
+        updated_at: String,
+    }
+);
+
+model!(
+    struct GameItemInput {
+        id: Option<String>,
+        game_id: String,
+        kind: String,
+        title: String,
+        body: String,
+        status: String,
+        severity: String,
+        asset_id: String,
+    }
+);
+
+model!(
+    struct StudioInfo {
+        id: String,
+        name: String,
+        place_id: Option<String>,
+        mode: String,
+    }
+);
+
+model!(
+    struct ScriptInfo {
+        path: String,
+        class_name: String,
+        lines: i64,
+        hash: String,
+    }
+);
+
+model!(
+    struct RemoteInfo {
+        path: String,
+        class_name: String,
+        used: bool,
+    }
+);
+
+model!(
+    struct Finding {
+        path: String,
+        line: Option<i64>,
+        rule: String,
+        severity: String,
+    }
+);
+
+model!(
+    struct ScanData {
+        studio_name: String,
+        place_id: Option<String>,
+        truncated: bool,
+        scripts: Vec<ScriptInfo>,
+        remotes: Vec<RemoteInfo>,
+        findings: Vec<Finding>,
+        asset_refs: Vec<AssetRef>,
+        remote_links: Vec<RemoteLink>,
+    }
+);
+
+model!(
+    struct AssetRef {
+        path: String,
+        line: Option<i64>,
+        asset_id: String,
+    }
+);
+
+model!(
+    struct RemoteLink {
+        remote: String,
+        script: String,
+        role: String,
+    }
+);
+
+model!(
+    struct ScanResult {
+        scanned_at: String,
+        previous_at: Option<String>,
+        data: ScanData,
+        added: Vec<String>,
+        changed: Vec<String>,
+        removed: Vec<String>,
+    }
+);
+
+model!(
+    struct ModelReport {
+        name: String,
+        triangles: i64,
+        meshes: i64,
+        materials: i64,
+        textures: i64,
+        largest_texture: i64,
+        width: f64,
+        height: f64,
+        depth: f64,
+        findings: Vec<Finding>,
+    }
+);
+
+model!(
+    struct FolderEntry {
+        file: String,
+        report: Option<ModelReport>,
+        error: Option<String>,
+    }
+);
+
+model!(
+    struct ImageResult {
+        file: String,
+        output: Option<String>,
+        width: i64,
+        height: i64,
+        error: Option<String>,
+    }
+);
+
+model!(
+    struct RenameItem {
+        from: String,
+        to: String,
+    }
+);
+
+model!(
+    struct RenameOutcome {
+        from: String,
+        to: String,
+        error: Option<String>,
+    }
+);

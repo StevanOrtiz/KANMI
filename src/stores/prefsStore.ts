@@ -9,6 +9,8 @@ export interface Prefs {
   "ui.background": string;
   "ui.animation_intensity": "full" | "reduced" | "off";
   "ui.sidebar_collapsed": "true" | "false";
+  /** The first-run welcome was seen. */
+  "ui.welcomed": "true" | "false";
   "general.currency": string;
   "general.locale": string;
 }
@@ -19,6 +21,7 @@ const DEFAULTS: Prefs = {
   "ui.background": "",
   "ui.animation_intensity": "full",
   "ui.sidebar_collapsed": "false",
+  "ui.welcomed": "false",
   "general.currency": RULES.defaultCurrency,
   "general.locale": "es-CO",
 };

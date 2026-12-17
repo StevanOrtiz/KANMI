@@ -1,3 +1,4 @@
+import { leaves } from "@/lib/checklist";
 import { daysUntil } from "@/lib/dates";
 import type { ChecklistItem, Project } from "@/lib/types";
 
@@ -28,7 +29,8 @@ export function projectSummary(
   steps: ChecklistItem[],
   now = new Date(),
 ): ProjectSummary {
-  const done = steps.filter((s) => s.done).length;
+  const work = leaves(steps);
+  const done = work.filter((s) => s.done).length;
   const paid = project.paidAmount;
   return {
     daysLeft: project.estimatedDeliveryDate ? daysUntil(project.estimatedDeliveryDate, now) : null,
@@ -37,8 +39,8 @@ export function projectSummary(
     pending: Math.max(project.totalPrice - paid, 0),
     fullyPaid: project.totalPrice > 0 && paid >= project.totalPrice,
     stepsDone: done,
-    stepsTotal: steps.length,
-    progress: steps.length ? done / steps.length : 0,
-    nextStep: [...steps].sort((a, b) => a.position - b.position).find((s) => !s.done) ?? null,
+    stepsTotal: work.length,
+    progress: work.length ? done / work.length : 0,
+    nextStep: [...work].sort((a, b) => a.position - b.position).find((s) => !s.done) ?? null,
   };
 }

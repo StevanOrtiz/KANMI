@@ -44,6 +44,17 @@ Invoiced versus collected, your best clients, delivery times and real hourly rat
 
 ![Analytics](docs/screenshots/analytics.png)
 
+## Built for Roblox developers
+
+- **Games hub.** Keep each game's systems, bugs, ideas, releases and asset registry in one place, with a 9-point publish checklist.
+- **Read-only Studio scan.** KANMI reads your open place through Roblox Studio's own MCP server and flags deprecated APIs, unvalidated remotes, DataStore calls without `pcall` and more. It never changes your place and never sends your code anywhere.
+- **Remote map and asset audit.** See who fires and who handles every remote, and which `rbxassetid` your scripts load that are not in your registry.
+- **Release notes in one click** from what changed since the last scan.
+- **3D models:** check a whole folder (triangles, materials, textures, missing UVs) and export a clean FBX for Roblox. Needs [Blender](https://www.blender.org).
+- **Images for Roblox:** 512 icons, 1920×1080 thumbnails and 1024 textures in batches.
+- **Batch rename, Robux ↔ USD calculator and color converter** (hex ↔ `Color3`, palette from an image).
+- **Quick create:** type "Volcano map · Nova · 850 · friday" and get the project with its checklist by area.
+
 ## Convert files without uploading them anywhere
 
 A built-in converter with a progress bar and a 7-day history.
@@ -61,6 +72,7 @@ Some conversions use free programs installed separately: [FFmpeg](https://ffmpeg
 
 ## And more
 
+- **Command palette** (`Ctrl+K`) to jump anywhere.
 - **Focus mode** that logs time on each project.
 - **Quick capture** from any program with `Ctrl+Shift+Space`.
 - **Reminders** for deliveries and overdue client updates.

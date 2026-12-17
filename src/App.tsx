@@ -2,6 +2,10 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { MotionConfig, useReducedMotion } from "framer-motion";
 import { Background } from "@/components/Background";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { CommandPalette } from "@/components/CommandPalette";
+import { Progress } from "@/components/ui/Progress";
+import { Island } from "@/components/Island";
+import { Welcome } from "@/components/Welcome";
 import { ProjectEditor } from "@/components/ProjectEditor";
 import {
   BootSplash,
@@ -29,10 +33,12 @@ import { useProjectsStore } from "@/stores/projectsStore";
 import { toast } from "@/stores/toastStore";
 
 const AnaliticasPage = lazy(() => import("@/pages/AnaliticasPage"));
+const JuegosPage = lazy(() => import("@/pages/JuegosPage"));
 
 const PAGES: Record<Section, { name: string; Page: React.ComponentType }> = {
   inicio: { name: "Inicio", Page: InicioPage },
   proyectos: { name: "Proyectos", Page: ProyectosPage },
+  juegos: { name: "Juegos", Page: JuegosPage },
   enfoque: { name: "Enfoque", Page: FocusPage },
   analiticas: { name: "Analíticas", Page: AnaliticasPage },
   herramientas: { name: "Herramientas", Page: HerramientasPage },
@@ -124,12 +130,8 @@ export default function App() {
                 <ErrorBoundary name={t(name)}>
                   <Suspense
                     fallback={
-                      <div
-                        role="status"
-                        aria-label={t("Cargando")}
-                        className="p-6 flex justify-center py-6"
-                      >
-                        <span className="spinner" />
+                      <div className="mx-auto max-w-xs p-10">
+                        <Progress label={t("Cargando")} size="sm" showText={false} />
                       </div>
                     }
                   >
@@ -144,6 +146,8 @@ export default function App() {
       <ProjectEditor />
       <QuickCaptureModal onSaved={() => void refresh().catch(() => {})} />
       <ReminderOverlay />
+      <Welcome />
+      <CommandPalette />
       <Modal open={help} onClose={() => setHelp(false)} label={t("Atajos de teclado")}>
         <h3 className="mb-3 text-base font-semibold">{t("Atajos de teclado")}</h3>
         <dl className="grid grid-cols-[4rem_1fr] gap-y-2 text-sm">
@@ -155,6 +159,7 @@ export default function App() {
           ))}
         </dl>
       </Modal>
+      <Island />
       <Toaster />
       <BootSplash />
     </MotionConfig>

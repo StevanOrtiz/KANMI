@@ -53,7 +53,10 @@ function Shade({
       <motion.div
         aria-hidden
         className="pointer-events-none absolute inset-0 bg-black/45"
-        variants={{ closed: { opacity: 0 }, open: { opacity: 1 } }}
+        variants={{
+          closed: { opacity: 0, backdropFilter: "blur(0px)" },
+          open: { opacity: 1, backdropFilter: "blur(6px)" },
+        }}
         transition={soft}
       />
       {children}

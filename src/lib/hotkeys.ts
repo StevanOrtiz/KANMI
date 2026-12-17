@@ -5,6 +5,7 @@ import { useNavStore, type Section } from "@/stores/navStore";
 export const SECTIONS: Section[] = [
   "inicio",
   "proyectos",
+  "juegos",
   "enfoque",
   "analiticas",
   "herramientas",
@@ -14,9 +15,10 @@ export const SECTIONS: Section[] = [
 export const HOTKEYS: [string, string][] = [
   ["N", "Nuevo proyecto"],
   ["/", "Buscar"],
+  ["Ctrl K", "Paleta de comandos"],
   ["E", "Editar el proyecto abierto"],
   ["Esc", "Cerrar o volver"],
-  ["1 – 6", "Cambiar de sección"],
+  ["1 – 7", "Cambiar de sección"],
   ["?", "Ver estos atajos"],
 ];
 

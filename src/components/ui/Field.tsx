@@ -96,7 +96,10 @@ export function Segmented<T extends string>({
           )}
         >
           {value === o.value && (
-            <motion.span layoutId={pill} className="absolute inset-0 rounded-md bg-accent" />
+            <motion.span
+              layoutId={pill}
+              className="glass-pill-accent absolute inset-0 rounded-md"
+            />
           )}
           <span className="relative">{t(o.label)}</span>
         </button>

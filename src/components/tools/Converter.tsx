@@ -1,4 +1,5 @@
 import { t } from "@/lib/i18n";
+import { Progress } from "@/components/ui/Progress";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open as pickFile, save as pickTarget } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, motion } from "framer-motion";
@@ -205,31 +206,11 @@ export function Converter() {
         )}
 
         {job && (
-          <div className="flex flex-col gap-1">
-            <div
-              role="progressbar"
-              aria-label={t("Progreso de la conversión")}
-              aria-valuenow={job.percent ?? undefined}
-              className="relative h-2 overflow-hidden rounded-full bg-bg-3"
-            >
-              {job.percent === null ? (
-                <motion.span
-                  className="absolute inset-y-0 w-1/3 rounded-full bg-accent"
-                  animate={{ left: ["-33%", "100%"] }}
-                  transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
-                />
-              ) : (
-                <motion.span
-                  className="absolute inset-y-0 left-0 rounded-full bg-accent"
-                  animate={{ width: `${job.percent}%` }}
-                />
-              )}
-            </div>
-            <p className="text-xs text-text-muted">
-              {t("Convirtiendo")}
-              {job.percent === null ? "…" : ` ${job.percent}%`}
-            </p>
-          </div>
+          <Progress
+            label={t("Progreso de la conversión")}
+            value={job.percent}
+            detail={t("Convirtiendo") + (job.percent === null ? "…" : "")}
+          />
         )}
 
         <AnimatePresence>

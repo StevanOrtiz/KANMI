@@ -69,7 +69,7 @@ pub fn find(engine: Engine) -> Option<PathBuf> {
     }
 }
 
-fn command(program: &Path) -> Command {
+pub(super) fn command(program: &Path) -> Command {
     let mut cmd = Command::new(program);
     cmd.stdin(Stdio::null());
     #[cfg(windows)]

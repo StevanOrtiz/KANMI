@@ -4,18 +4,25 @@
  * it cannot drift from the real command surface.
  */
 import type { Api } from "@/lib/api";
+import { leaves, toggled } from "@/lib/checklist";
 import { RULES } from "@/lib/constants";
+import { diffScans } from "@/lib/gameRules";
+import { packById } from "@/lib/packs";
 import { daysUntil, toDateString } from "@/lib/dates";
 import type {
   Activity,
   Conversion,
   ChecklistItem,
+  Game,
+  GameItem,
+  ModelReport,
   ChecklistTemplate,
   Payment,
   Project,
   ProjectInput,
   ProjectReference,
   QuickCapture,
+  ScanData,
   TimeEntry,
 } from "@/lib/types";
 
@@ -39,6 +46,9 @@ interface Db {
   settings: Record<string, string>;
   backgrounds: { name: string; path: string }[];
   conversions: Conversion[];
+  games: Omit<Game, "openBugs" | "systems" | "checksDone" | "checksTotal">[];
+  gameItems: GameItem[];
+  scans: { gameId: string; scannedAt: string; data: ScanData }[];
 }
 
 const empty = (): Db => ({
@@ -54,6 +64,9 @@ const empty = (): Db => ({
   settings: {},
   backgrounds: [],
   conversions: [],
+  games: [],
+  gameItems: [],
+  scans: [],
 });
 
 function load(): Db {
@@ -68,6 +81,147 @@ function load(): Db {
 const id = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 
+const PUBLISH_CHECKS = [
+  "DataStore probado en un servidor real",
+  "Compras y pases probados con Robux reales",
+  "Remotes validados en el servidor",
+  "Probado en móvil",
+  "Probado con gamepad",
+  "Primera experiencia del jugador revisada",
+  "Ícono, miniatura y descripción listos",
+  "Permisos de los assets revisados",
+  "Notas de la versión escritas",
+];
+
+function addGameItem(
+  db: Db,
+  gameId: string,
+  kind: string,
+  title: string,
+  body = "",
+  severity = "medium",
+  assetId = "",
+): GameItem {
+  const item: GameItem = {
+    id: id(),
+    gameId,
+    kind,
+    title,
+    body,
+    status: "open",
+    severity,
+    assetId,
+    createdAt: now(),
+    updatedAt: now(),
+  };
+  db.gameItems.push(item);
+  return item;
+}
+
+function withCounts(db: Db, game: Db["games"][number]): Game {
+  const items = db.gameItems.filter((i) => i.gameId === game.id);
+  const checks = items.filter((i) => i.kind === "check");
+  return {
+    ...game,
+    openBugs: items.filter((i) => i.kind === "bug" && i.status === "open").length,
+    systems: items.filter((i) => i.kind === "system").length,
+    checksDone: checks.filter((i) => i.status === "done").length,
+    checksTotal: checks.length,
+  };
+}
+
+/** Studio and Blender are only reachable from the desktop app. */
+const desktopOnly = () =>
+  new Error("Esto solo funciona en la app de escritorio de KANMI, no en la versión web de prueba.");
+/** Canned data for end-to-end tests: `localStorage["kanmi-demo"] = "1"`. */
+const demo = () => localStorage.getItem("kanmi-demo") === "1";
+
+/** A made-up Studio scan so the hub can be seen without Studio. */
+function demoScan(n: number): ScanData {
+  const script = (path: string, className: string, lines: number, hash = "a") => ({
+    path,
+    className,
+    lines,
+    hash,
+  });
+  return {
+    studioName: "Demo (placeId: 1)",
+    placeId: "1",
+    truncated: false,
+    scripts: [
+      script("ServerScriptService.Main", "Script", 220, String(n)),
+      script("ServerScriptService.DataService", "ModuleScript", 140),
+      script("StarterPlayer.StarterPlayerScripts.Controller", "LocalScript", 90),
+      ...(n > 0 ? [script("ReplicatedStorage.Shared.Config", "ModuleScript", 30)] : []),
+    ],
+    remotes: [
+      { path: "ReplicatedStorage.Hit", className: "RemoteEvent", used: true },
+      { path: "ReplicatedStorage.Buy", className: "RemoteEvent", used: false },
+    ],
+    assetRefs: [
+      { path: "ServerScriptService.Main", line: 20, assetId: "123456" },
+      { path: "ServerScriptService.Main", line: 31, assetId: "777" },
+    ],
+    remoteLinks: [
+      { remote: "ReplicatedStorage.Buy", script: "StarterGui.Shop", role: "fires" },
+      { remote: "ReplicatedStorage.Hit", script: "ServerScriptService.Main", role: "handles" },
+      {
+        remote: "ReplicatedStorage.Hit",
+        script: "StarterPlayer.StarterPlayerScripts.Controller",
+        role: "fires",
+      },
+    ],
+    findings: [
+      { path: "ServerScriptService.Main", line: 12, rule: "deprecated-wait", severity: "warning" },
+      { path: "ServerScriptService.Main", line: 48, rule: "remote-unvalidated", severity: "error" },
+      {
+        path: "ServerScriptService.DataService",
+        line: 31,
+        rule: "datastore-no-pcall",
+        severity: "error",
+      },
+    ],
+  };
+}
+
+/** A made-up model report so the asset check can be seen without Blender. */
+function demoModel(path: string): ModelReport {
+  const name =
+    path
+      .split(/[\\/]/)
+      .pop()
+      ?.replace(/\.[^.]+$/, "") ?? "modelo";
+  return {
+    name,
+    triangles: 24500,
+    meshes: 3,
+    materials: 2,
+    textures: 2,
+    largestTexture: 2048,
+    width: 4.2,
+    height: 1.1,
+    depth: 0.4,
+    findings: [
+      { path: name, line: null, rule: "model-triangles", severity: "warning" },
+      { path: name, line: null, rule: "model-materials", severity: "warning" },
+      { path: "Hoja", line: null, rule: "model-no-uv", severity: "warning" },
+      { path: "Empuñadura", line: null, rule: "model-scale", severity: "info" },
+    ],
+  };
+}
+
+function scanResult(db: Db, gameId: string) {
+  const scans = db.scans.filter((s) => s.gameId === gameId);
+  const last = scans.at(-1);
+  if (!last) return null;
+  return {
+    scannedAt: last.scannedAt,
+    previousAt: scans.at(-2)?.scannedAt ?? null,
+    data: last.data,
+    ...diffScans(scans.at(-2)?.data ?? null, last.data),
+  };
+}
+
 /** Runs `fn` over the database and persists it. */
 async function tx<T>(fn: (db: Db) => T): Promise<T> {
   const db = load();
@@ -77,7 +231,7 @@ async function tx<T>(fn: (db: Db) => T): Promise<T> {
 }
 
 function withDerived(db: Db, p: Project): Project {
-  const steps = db.checklist.filter((s) => s.projectId === p.id);
+  const steps = leaves(db.checklist.filter((s) => s.projectId === p.id));
   return {
     ...p,
     paidAmount: db.payments.filter((x) => x.projectId === p.id).reduce((s, x) => s + x.amount, 0),
@@ -148,9 +302,20 @@ function create(db: Db, input: ProjectInput, templateId: string | null): Project
     tags: [],
   };
   db.projects.unshift(project);
-  const template = db.templates.find((t) => t.id === templateId);
-  for (const label of template?.items ?? RULES.defaultChecklist) {
-    addStep(db, project.id, label, null);
+  const pack = packById(templateId);
+  if (pack) {
+    for (const step of pack.steps) {
+      const parent = addStep(db, project.id, step.es, null);
+      parent.estimateHours = step.h;
+      for (const child of step.c ?? []) {
+        addStep(db, project.id, child.es, parent.id).estimateHours = child.h;
+      }
+    }
+  } else {
+    const template = db.templates.find((t) => t.id === templateId);
+    for (const label of template?.items ?? RULES.defaultChecklist) {
+      addStep(db, project.id, label, null);
+    }
   }
   ensureClient(db, input.client);
   log(db, project.id, "status", input.status);
@@ -269,9 +434,13 @@ export const mockApi: Api = {
     add: (projectId, label, parentId = null) => tx((db) => addStep(db, projectId, label, parentId)),
     toggle: (stepId) =>
       tx((db) => {
-        const step = db.checklist.find((s) => s.id === stepId)!;
-        step.done = !step.done;
-        step.completedAt = step.done ? now() : null;
+        const before = db.checklist.find((s) => s.id === stepId)!;
+        const next = toggled(
+          db.checklist.filter((s) => s.projectId === before.projectId),
+          stepId,
+        );
+        db.checklist = [...db.checklist.filter((s) => s.projectId !== before.projectId), ...next];
+        const step = next.find((s) => s.id === stepId)!;
         if (step.done) log(db, step.projectId, "step", step.label);
         return { ...step };
       }),
@@ -497,6 +666,108 @@ export const mockApi: Api = {
     export: async (path) => path,
     preview: async () => ({ exportedAt: now(), projects: 0 }),
     import: async () => {},
+  },
+  games: {
+    list: () => tx((db) => db.games.map((g) => withCounts(db, g))),
+    save: (input) =>
+      tx((db) => {
+        const name = input.name.trim();
+        if (!name) throw new Error("El juego necesita un nombre.");
+        const place = input.placeId?.trim() || null;
+        if (place && !/^\d+$/.test(place)) throw new Error("El Place ID son solo números.");
+        let game = input.id ? db.games.find((g) => g.id === input.id) : undefined;
+        if (game) Object.assign(game, { name, placeId: place, notes: input.notes });
+        else {
+          game = { id: id(), name, placeId: place, notes: input.notes, createdAt: now() };
+          db.games.push(game);
+          for (const title of PUBLISH_CHECKS) addGameItem(db, game.id, "check", title);
+        }
+        return withCounts(db, game);
+      }),
+    remove: (gameId) =>
+      tx((db) => {
+        db.games = db.games.filter((g) => g.id !== gameId);
+        db.gameItems = db.gameItems.filter((i) => i.gameId !== gameId);
+        db.scans = db.scans.filter((s) => s.gameId !== gameId);
+      }),
+    items: (gameId) => tx((db) => db.gameItems.filter((i) => i.gameId === gameId)),
+    saveItem: (input) =>
+      tx((db) => {
+        const title = input.title.trim();
+        if (!title) throw new Error("Falta el título.");
+        const existing = input.id ? db.gameItems.find((i) => i.id === input.id) : undefined;
+        if (existing) {
+          Object.assign(existing, {
+            title,
+            body: input.body,
+            status: input.status,
+            severity: input.severity,
+            assetId: input.assetId.trim(),
+            updatedAt: now(),
+          });
+          return { ...existing };
+        }
+        return addGameItem(
+          db,
+          input.gameId,
+          input.kind,
+          title,
+          input.body,
+          input.severity,
+          input.assetId.trim(),
+        );
+      }),
+    removeItem: (itemId) =>
+      tx((db) => {
+        db.gameItems = db.gameItems.filter((i) => i.id !== itemId);
+      }),
+    lastScan: (gameId) => tx((db) => scanResult(db, gameId)),
+  },
+  assets: {
+    inspect: (path) => (demo() ? Promise.resolve(demoModel(path)) : Promise.reject(desktopOnly())),
+    inspectFolder: () =>
+      demo()
+        ? Promise.resolve(
+            ["Espada", "Escudo", "Roto"].map((file, i) => ({
+              file,
+              report: i < 2 ? { ...demoModel(file), triangles: i ? 900 : 24500 } : null,
+              error: i < 2 ? null : "No se pudo leer el modelo",
+            })),
+          )
+        : Promise.reject(desktopOnly()),
+    exportForRoblox: (input) =>
+      demo()
+        ? Promise.resolve({ ...demoModel(input), triangles: 18000, findings: [] })
+        : Promise.reject(desktopOnly()),
+    prepareImages: (files) =>
+      demo()
+        ? Promise.resolve(
+            files.map((file) => ({
+              file,
+              output: `${file}-icon.png`,
+              width: 512,
+              height: 512,
+              error: null,
+            })),
+          )
+        : Promise.reject(desktopOnly()),
+    renameFiles: (items) =>
+      demo()
+        ? Promise.resolve(items.map((i) => ({ ...i, error: null })))
+        : Promise.reject(desktopOnly()),
+  },
+  studio: {
+    list: () =>
+      demo()
+        ? Promise.resolve([{ id: "demo", name: "Demo (placeId: 1)", placeId: "1", mode: "Edit" }])
+        : Promise.reject(desktopOnly()),
+    scan: (gameId) =>
+      tx((db) => {
+        if (!demo()) throw desktopOnly();
+        const count = db.scans.filter((s) => s.gameId === gameId).length;
+        db.scans.push({ gameId, scannedAt: now(), data: demoScan(count) });
+        return scanResult(db, gameId)!;
+      }),
   },
   quickCapture: {
     add: (text) =>

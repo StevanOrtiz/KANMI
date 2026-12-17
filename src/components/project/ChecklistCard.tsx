@@ -23,6 +23,7 @@ import { Card, CardTitle, EmptyState } from "@/components/ui/Card";
 import { TextInput } from "@/components/ui/Field";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { childrenOf, leaves, toggled } from "@/lib/checklist";
 import { formatDate } from "@/lib/dates";
 import { useLocale } from "@/stores/prefsStore";
 import type { ChecklistItem } from "@/lib/types";
@@ -35,9 +36,11 @@ interface RowProps {
   onRename: (label: string) => void;
   onRemove: () => void;
   onAddChild?: () => void;
+  /** Present on a parent: progress of its children and fold control. */
+  group?: { done: number; total: number; closed: boolean; onFold: () => void };
 }
 
-function Row({ item, editing, child, onToggle, onRename, onRemove, onAddChild }: RowProps) {
+function Row({ item, editing, child, onToggle, onRename, onRemove, onAddChild, group }: RowProps) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({
     id: item.id,
     disabled: !editing,
@@ -68,6 +71,18 @@ function Row({ item, editing, child, onToggle, onRename, onRemove, onAddChild }:
           {...listeners}
         >
           ⠿
+        </button>
+      )}
+      {group && (
+        <button
+          type="button"
+          onClick={group.onFold}
+          aria-label={group.closed ? t("Mostrar subtareas") : t("Ocultar subtareas")}
+          aria-expanded={!group.closed}
+          className="mt-0.5 w-4 cursor-pointer text-xs text-text-muted transition-transform hover:text-text-primary"
+          style={{ transform: group.closed ? "rotate(-90deg)" : undefined }}
+        >
+          ▾
         </button>
       )}
       <input
@@ -108,6 +123,7 @@ function Row({ item, editing, child, onToggle, onRename, onRemove, onAddChild }:
             {item.dueDate && t("Para el {0}", formatDate(item.dueDate, locale))}
             {item.dueDate && item.estimateHours != null && " · "}
             {item.estimateHours != null && `~${item.estimateHours} h`}
+            {group && ` · ${t("{0}/{1} hechas", group.done, group.total)}`}
           </p>
         )}
       </div>
@@ -150,6 +166,14 @@ export function ChecklistCard({
   const [label, setLabel] = useState("");
   const [parentId, setParentId] = useState<string | null>(null);
   const [celebrate, setCelebrate] = useState(false);
+  const [closed, setClosed] = useState<Set<string>>(() => {
+    // Only the group being worked on starts open; finished and future ones are folded.
+    const kids = childrenOf(items);
+    const current = items
+      .filter((i) => !i.parentId && !i.done)
+      .sort((a, b) => a.position - b.position)[0];
+    return new Set([...kids.keys()].filter((id) => id !== current?.id));
+  });
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -157,9 +181,10 @@ export function ChecklistCard({
 
   const ordered = [...items].sort((a, b) => a.position - b.position);
   // Subtasks are shown right under their parent.
+  const kids = childrenOf(ordered);
   const rows = ordered
     .filter((i) => !i.parentId || !ordered.some((p) => p.id === i.parentId))
-    .flatMap((p) => [p, ...ordered.filter((c) => c.parentId === p.id)]);
+    .flatMap((p) => [p, ...(closed.has(p.id) && !editing ? [] : (kids.get(p.id) ?? []))]);
 
   async function change(next: ChecklistItem[], save: () => Promise<unknown>) {
     const before = items;
@@ -173,8 +198,8 @@ export function ChecklistCard({
   }
 
   function toggle(item: ChecklistItem) {
-    const next = items.map((i) => (i.id === item.id ? { ...i, done: !i.done } : i));
-    if (!item.done && next.every((i) => i.done)) {
+    const next = toggled(items, item.id);
+    if (!item.done && leaves(next).every((i) => i.done)) {
       setCelebrate(true);
       setTimeout(() => setCelebrate(false), 900);
     }
@@ -239,6 +264,21 @@ export function ChecklistCard({
                   )
                 }
                 onAddChild={item.parentId ? undefined : () => setParentId(item.id)}
+                group={
+                  kids.has(item.id)
+                    ? {
+                        done: kids.get(item.id)!.filter((i) => i.done).length,
+                        total: kids.get(item.id)!.length,
+                        closed: closed.has(item.id),
+                        onFold: () =>
+                          setClosed((set) => {
+                            const next = new Set(set);
+                            if (!next.delete(item.id)) next.add(item.id);
+                            return next;
+                          }),
+                      }
+                    : undefined
+                }
               />
             ))}
           </ul>

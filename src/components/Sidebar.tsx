@@ -15,6 +15,7 @@ import type { SearchResult } from "@/lib/types";
 const NAV: { id: Section; label: string; icon: string }[] = [
   { id: "inicio", label: "Inicio", icon: "◧" },
   { id: "proyectos", label: "Proyectos", icon: "▤" },
+  { id: "juegos", label: "Juegos", icon: "◆" },
   { id: "enfoque", label: "Enfoque", icon: "◎" },
   { id: "analiticas", label: "Analíticas", icon: "▲" },
   { id: "herramientas", label: "Herramientas", icon: "⇄" },
@@ -175,7 +176,7 @@ export function Sidebar() {
               {active && (
                 <motion.span
                   layoutId="sidebar-active"
-                  className="absolute inset-0 rounded-lg bg-bg-3"
+                  className="glass-pill absolute inset-0 rounded-lg"
                 />
               )}
               <span aria-hidden className="relative w-4 text-center">

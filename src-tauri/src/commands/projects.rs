@@ -9,8 +9,10 @@ use tauri::State;
 const SELECT_PROJECT: &str = "
     SELECT p.*,
         (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE project_id = p.id) AS paid_amount,
-        (SELECT COUNT(*) FROM project_checklist_items WHERE project_id = p.id) AS steps_total,
-        (SELECT COUNT(*) FROM project_checklist_items WHERE project_id = p.id AND done = 1) AS steps_done,
+        (SELECT COUNT(*) FROM project_checklist_items i WHERE i.project_id = p.id
+            AND NOT EXISTS (SELECT 1 FROM project_checklist_items c WHERE c.parent_id = i.id)) AS steps_total,
+        (SELECT COUNT(*) FROM project_checklist_items i WHERE i.project_id = p.id AND i.done = 1
+            AND NOT EXISTS (SELECT 1 FROM project_checklist_items c WHERE c.parent_id = i.id)) AS steps_done,
         (SELECT group_concat(t.name, char(31)) FROM project_tags pt
             JOIN tags t ON t.id = pt.tag_id WHERE pt.project_id = p.id) AS tag_names
     FROM projects p";
@@ -121,22 +123,82 @@ fn add_history(conn: &Connection, id: &str, status: &str, at: &str) -> rusqlite:
     Ok(())
 }
 
+/// A checklist step to create, with the sub-steps under it.
+struct Seed {
+    label: String,
+    hours: Option<f64>,
+    children: Vec<Seed>,
+}
+
+impl Seed {
+    fn plain(label: String) -> Self {
+        Seed {
+            label,
+            hours: None,
+            children: Vec::new(),
+        }
+    }
+
+    fn from_pack(step: &crate::packs::Step) -> Self {
+        Seed {
+            label: step.es.clone(),
+            hours: Some(step.h),
+            children: step.c.iter().map(Seed::from_pack).collect(),
+        }
+    }
+}
+
+fn insert_steps(conn: &Connection, project_id: &str, steps: &[Seed], at: &str) -> AppResult<()> {
+    let mut position = 0_i64;
+    for step in steps {
+        let parent = new_id();
+        let mut queue = vec![(parent.clone(), None::<String>, step)];
+        while let Some((id, parent_id, seed)) = queue.pop() {
+            conn.execute(
+                "INSERT INTO project_checklist_items
+                    (id, project_id, parent_id, label, done, position, created_at, estimate_hours)
+                 VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7)",
+                params![id, project_id, parent_id, seed.label, position, at, seed.hours],
+            )?;
+            position += 1;
+            // Reversed so the first child is inserted first.
+            for child in seed.children.iter().rev() {
+                queue.push((new_id(), Some(id.clone()), child));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn create_project_impl(
     conn: &Connection,
     input: ProjectInput,
     template_id: Option<&str>,
 ) -> AppResult<Project> {
     validate(&input)?;
-    let steps: Vec<String> = match template_id {
+    let steps: Vec<Seed> = match template_id {
+        Some(template) if template.starts_with(crate::packs::PREFIX) => {
+            let pack = crate::packs::find(template)
+                .ok_or_else(|| AppError::NotFound("Esa plantilla ya no existe.".into()))?;
+            pack.steps.iter().map(Seed::from_pack).collect()
+        }
         Some(template) => {
             let json: String = conn.query_row(
                 "SELECT items FROM checklist_templates WHERE id = ?1",
                 params![template],
                 |r| r.get(0),
             )?;
-            serde_json::from_str(&json)?
+            serde_json::from_str::<Vec<String>>(&json)?
+                .into_iter()
+                .map(Seed::plain)
+                .collect()
         }
-        None => rules().default_checklist.clone(),
+        None => rules()
+            .default_checklist
+            .iter()
+            .cloned()
+            .map(Seed::plain)
+            .collect(),
     };
 
     let id = new_id();
@@ -175,13 +237,7 @@ pub fn create_project_impl(
         ],
     )?;
     add_history(&tx, &id, &input.status, &at)?;
-    for (position, label) in steps.iter().enumerate() {
-        tx.execute(
-            "INSERT INTO project_checklist_items (id, project_id, label, done, position, created_at)
-             VALUES (?1, ?2, ?3, 0, ?4, ?5)",
-            params![new_id(), id, label, position as i64, at],
-        )?;
-    }
+    insert_steps(&tx, &id, &steps, &at)?;
     crate::db::schema::link_clients(&tx)?;
     tx.commit()?;
     get_project_impl(conn, &id)

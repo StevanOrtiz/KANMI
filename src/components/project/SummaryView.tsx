@@ -6,6 +6,7 @@ import { ActivityFeed } from "@/components/project/ActivityFeed";
 import { ChecklistCard } from "@/components/project/ChecklistCard";
 import { PaymentsCard } from "@/components/project/PaymentsCard";
 import { ReferencesGallery } from "@/components/project/ReferencesGallery";
+import { Progress } from "@/components/ui/Progress";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardTitle, EmptyState, KpiCard } from "@/components/ui/Card";
@@ -266,12 +267,13 @@ export function SummaryView({ project }: { project: Project }) {
           value={t("{0} de {1}", summary.stepsDone, summary.stepsTotal)}
           hint={t("pasos")}
         >
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-bg-3">
-            <div
-              className="h-full bg-accent transition-[width]"
-              style={{ width: `${summary.progress * 100}%` }}
-            />
-          </div>
+          <Progress
+            className="mt-2"
+            size="sm"
+            showText={false}
+            label={t("Progreso")}
+            value={summary.progress * 100}
+          />
         </KpiCard>
       </div>
 

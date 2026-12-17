@@ -1,4 +1,5 @@
 import { t } from "@/lib/i18n";
+import { Progress } from "@/components/ui/Progress";
 import { Badge } from "@/components/ui/Badge";
 import { DueIndicator } from "@/components/DueIndicator";
 import { cn } from "@/lib/cn";
@@ -37,15 +38,13 @@ export function ProjectCard({ project, className }: { project: Project; classNam
           {t(DIFFICULTY_LABELS[project.difficulty])}
         </Badge>
       </div>
-      <div
-        role="progressbar"
-        aria-label={t("Progreso")}
-        aria-valuenow={project.stepsDone}
-        aria-valuemax={project.stepsTotal}
-        className="mt-2 h-1 overflow-hidden rounded-full bg-bg-3"
-      >
-        <div className="h-full bg-accent" style={{ width: `${progress * 100}%` }} />
-      </div>
+      <Progress
+        className="mt-2"
+        size="sm"
+        showText={false}
+        label={t("Progreso")}
+        value={progress * 100}
+      />
       <div className="mt-2 flex items-center justify-between gap-2">
         {project.estimatedDeliveryDate && project.status !== "completed" ? (
           <DueIndicator days={daysUntil(project.estimatedDeliveryDate)} />

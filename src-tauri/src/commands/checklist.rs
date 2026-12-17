@@ -73,11 +73,27 @@ pub fn add_impl(
 fn toggle_impl(conn: &Connection, id: &str) -> AppResult<ChecklistItem> {
     let item = get_item(conn, id)?;
     let done = !item.done;
-    conn.execute(
-        "UPDATE project_checklist_items SET done = ?1, completed_at = ?2 WHERE id = ?3",
-        params![done as i64, done.then(now), id],
+    let at = done.then(now);
+    let tx = conn.unchecked_transaction()?;
+    // A parent and its children always agree.
+    tx.execute(
+        "UPDATE project_checklist_items SET done = ?1, completed_at = ?2
+         WHERE id = ?3 OR parent_id = ?3",
+        params![done as i64, at, id],
     )?;
-    touch(conn, &item.project_id)?;
+    if let Some(parent) = &item.parent_id {
+        tx.execute(
+            "UPDATE project_checklist_items SET
+                done = NOT EXISTS (SELECT 1 FROM project_checklist_items c WHERE c.parent_id = ?1 AND c.done = 0),
+                completed_at = CASE WHEN NOT EXISTS
+                    (SELECT 1 FROM project_checklist_items c WHERE c.parent_id = ?1 AND c.done = 0)
+                    THEN COALESCE(completed_at, ?2) END
+             WHERE id = ?1",
+            params![parent, now()],
+        )?;
+    }
+    touch(&tx, &item.project_id)?;
+    tx.commit()?;
     get_item(conn, id)
 }
 
@@ -202,6 +218,45 @@ pub fn delete_template(db: State<DbConnection>, id: String) -> AppResult<()> {
 mod tests {
     use super::*;
     use crate::commands::testing::{conn, input};
+
+    #[test]
+    fn a_pack_creates_nested_steps_and_progress_counts_leaves() {
+        let conn = conn();
+        let p = crate::commands::projects::create_project_impl(&conn, input(), Some("pack:weapon"))
+            .unwrap();
+        let steps = list_impl(&conn, &p.id).unwrap();
+        let parents: Vec<_> = steps.iter().filter(|s| s.parent_id.is_none()).collect();
+        assert_eq!(parents.len(), 7);
+        assert!(steps.iter().all(|s| s.estimate_hours.is_some()));
+        let leaves = steps
+            .iter()
+            .filter(|s| !steps.iter().any(|c| c.parent_id.as_deref() == Some(&s.id)))
+            .count() as i64;
+        assert_eq!(p.steps_total, leaves);
+
+        // Finishing every child finishes the parent; reopening one reopens it.
+        let parent = parents[0];
+        let children: Vec<_> = steps
+            .iter()
+            .filter(|s| s.parent_id.as_deref() == Some(&parent.id))
+            .collect();
+        for child in &children {
+            toggle_impl(&conn, &child.id).unwrap();
+        }
+        let after = list_impl(&conn, &p.id).unwrap();
+        assert!(after.iter().find(|s| s.id == parent.id).unwrap().done);
+        toggle_impl(&conn, &children[0].id).unwrap();
+        let reopened = list_impl(&conn, &p.id).unwrap();
+        assert!(!reopened.iter().find(|s| s.id == parent.id).unwrap().done);
+
+        // Completing a parent completes everything under it.
+        toggle_impl(&conn, &parent.id).unwrap();
+        let all = list_impl(&conn, &p.id).unwrap();
+        assert!(all
+            .iter()
+            .filter(|s| s.parent_id.as_deref() == Some(&parent.id))
+            .all(|s| s.done));
+    }
 
     #[test]
     fn add_toggle_and_reorder() {

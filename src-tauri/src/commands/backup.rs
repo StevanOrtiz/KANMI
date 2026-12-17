@@ -13,7 +13,7 @@ const BACKUP_VERSION: u32 = 2;
 const KEEP_AUTOMATIC: usize = 14;
 
 /// Every table, parents before children.
-const TABLES: [&str; 13] = [
+const TABLES: [&str; 16] = [
     "settings",
     "clients",
     "projects",
@@ -27,6 +27,9 @@ const TABLES: [&str; 13] = [
     "time_entries",
     "tags",
     "project_tags",
+    "games",
+    "game_items",
+    "game_scans",
 ];
 
 /// Untyped row dump keyed by column, so old backups keep restoring after new

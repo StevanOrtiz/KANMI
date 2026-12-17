@@ -1,4 +1,5 @@
 import { t } from "@/lib/i18n";
+import { Progress } from "@/components/ui/Progress";
 import { lazy, Suspense } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { KanbanBoard } from "@/components/KanbanBoard";
@@ -172,8 +173,8 @@ export function ProyectosPage() {
       {view === "clientes" ? (
         <ClientesView projects={projects} onOpen={openProject} />
       ) : !loaded ? (
-        <div role="status" aria-label={t("Cargando")} className="flex justify-center py-6">
-          <span className="spinner" />
+        <div className="mx-auto max-w-xs py-8">
+          <Progress label={t("Cargando")} size="sm" showText={false} />
         </div>
       ) : filtered.length === 0 && (view !== "kanban" || dirty) ? (
         <EmptyState
@@ -203,8 +204,8 @@ export function ProyectosPage() {
       ) : view === "calendario" ? (
         <Suspense
           fallback={
-            <div role="status" aria-label={t("Cargando")} className="flex justify-center py-6">
-              <span className="spinner" />
+            <div className="mx-auto max-w-xs py-8">
+              <Progress label={t("Cargando")} size="sm" showText={false} />
             </div>
           }
         >

@@ -3,10 +3,14 @@ mod convert;
 mod db;
 mod error;
 mod i18n;
+mod packs;
 mod reminders;
+mod rename;
 mod rules;
 mod startup;
+mod studio;
 mod updater;
+mod usage;
 mod watcher;
 
 use db::DbConnection;
@@ -168,6 +172,15 @@ pub fn run() {
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             commands::projects::create_project,
+            commands::games::list_games,
+            commands::games::save_game,
+            commands::games::delete_game,
+            commands::games::list_game_items,
+            commands::games::save_game_item,
+            commands::games::delete_game_item,
+            commands::games::studio_list,
+            commands::games::studio_scan,
+            commands::games::last_scan,
             commands::projects::list_projects,
             commands::projects::update_project,
             commands::projects::delete_project,
@@ -227,6 +240,11 @@ pub fn run() {
             commands::backgrounds::open_backgrounds_folder,
             convert::converter_targets,
             convert::convert_file,
+            convert::inspect_model,
+            convert::inspect_folder,
+            convert::export_for_roblox,
+            convert::prepare_images,
+            convert::rename_files,
             convert::list_conversions,
             convert::save_conversion,
             convert::delete_conversion,

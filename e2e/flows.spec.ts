@@ -8,6 +8,7 @@ const shot = (page: Page, name: string) =>
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem("kanmi-splash-shown", "1"));
   await page.goto("/");
+  await page.getByRole("button", { name: "Ahora no" }).click();
   await expect(page.getByRole("heading", { name: "Inicio" })).toBeVisible();
 });
 
@@ -77,7 +78,7 @@ test("convert a file and keep it in the history", async ({ page }) => {
     mimeType: "text/csv",
     buffer: Buffer.from("a,b\n1,2\n"),
   });
-  await page.getByRole("button", { name: "Convertir", exact: true }).click();
+  await page.getByRole("button", { name: "Convertir", exact: true }).last().click();
   await expect(page.getByText("¿Guardar el archivo?")).toBeVisible();
   await expect(page.getByText(/Sin guardar/)).toBeVisible();
   await shot(page, "converter");

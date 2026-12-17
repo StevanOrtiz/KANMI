@@ -3,6 +3,8 @@
 pub mod documents;
 pub mod engines;
 pub mod formats;
+pub mod images;
+pub mod inspect;
 
 use crate::db;
 use crate::error::{AppError, AppResult};
@@ -216,6 +218,58 @@ pub async fn convert_file(
     tauri::async_runtime::spawn_blocking(move || convert(Path::new(&input_path), &to, progress))
         .await
         .map_err(|_| AppError::Validation("La conversión se interrumpió.".into()))?
+}
+
+/// Reads a model with headless Blender and lists what would go wrong in Roblox.
+#[tauri::command]
+pub async fn inspect_model(path: String) -> AppResult<crate::db::models::ModelReport> {
+    tauri::async_runtime::spawn_blocking(move || inspect::inspect(Path::new(&path)))
+        .await
+        .map_err(|_| AppError::Validation("La revisión se interrumpió.".into()))?
+}
+
+/// Checks every model in a folder with one Blender run.
+#[tauri::command]
+pub async fn inspect_folder(dir: String) -> AppResult<Vec<crate::db::models::FolderEntry>> {
+    tauri::async_runtime::spawn_blocking(move || inspect::inspect_folder(Path::new(&dir)))
+        .await
+        .map_err(|_| AppError::Validation("La revisión se interrumpió.".into()))?
+}
+
+/// Writes a cleaned FBX for Roblox and returns its report.
+#[tauri::command]
+pub async fn export_for_roblox(
+    input: String,
+    output: String,
+) -> AppResult<crate::db::models::ModelReport> {
+    tauri::async_runtime::spawn_blocking(move || {
+        inspect::export_for_roblox(Path::new(&input), Path::new(&output))
+    })
+    .await
+    .map_err(|_| AppError::Validation("La exportación se interrumpió.".into()))?
+}
+
+/// Resizes images into a folder: icon, thumbnail or texture.
+#[tauri::command]
+pub async fn prepare_images(
+    files: Vec<String>,
+    preset: String,
+    out_dir: String,
+) -> AppResult<Vec<crate::db::models::ImageResult>> {
+    let preset = images::Preset::parse(&preset)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        images::prepare(&files, preset, Path::new(&out_dir))
+    })
+    .await
+    .map_err(|_| AppError::Validation("El proceso se interrumpió.".into()))?
+}
+
+/// Renames files in a batch.
+#[tauri::command]
+pub fn rename_files(
+    items: Vec<crate::db::models::RenameItem>,
+) -> Vec<crate::db::models::RenameOutcome> {
+    crate::rename::rename_all(&items)
 }
 
 #[tauri::command]
