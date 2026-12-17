@@ -505,6 +505,15 @@ mod tests {
             data.remotes.len(),
             data.findings.len()
         );
+        for link in &data.remote_links {
+            println!("{} {} {}", link.remote, link.role, link.script);
+        }
+        for r in &data.asset_refs {
+            println!("asset {} at {}:{}", r.asset_id, r.path, r.line.unwrap_or(0));
+        }
+        for f in &data.findings {
+            println!("finding {} {} {}", f.rule, f.severity, f.path);
+        }
         assert!(!data.studio_name.is_empty());
     }
 
